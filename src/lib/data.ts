@@ -1,3 +1,4 @@
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type {
   BonusTier,
@@ -157,16 +158,27 @@ function currentPracticeMonth() {
 
 export function getActiveMonth(goals: MonthlyGoal[]) {
   const currentMonth = currentPracticeMonth();
-  const matchingOpenGoal = goals.find(
-    (goal) => !goal.closed && goal.month === currentMonth,
-  );
+  const openMonths = goals
+    .filter((goal) => !goal.closed)
+    .map((goal) => goal.month)
+    .sort();
 
-  if (matchingOpenGoal) {
-    return matchingOpenGoal.month;
+  if (openMonths.includes(currentMonth)) {
+    return currentMonth;
   }
 
+  // The current month is closed or not set up yet. Prefer the most recent open
+  // month that has already started: several months can be open at once while
+  // they wait on official numbers, and in January (before the new year is set
+  // up) the dashboard should sit on December, not jump back to the oldest
+  // unclosed month.
+  const latestStartedOpenMonth = openMonths
+    .filter((month) => month < currentMonth)
+    .at(-1);
+
   return (
-    goals.find((goal) => !goal.closed)?.month ??
+    latestStartedOpenMonth ??
+    openMonths[0] ??
     goals.at(-1)?.month ??
     currentMonth
   );
@@ -184,9 +196,8 @@ export async function getPracticeData(): Promise<PracticeData> {
     throw new Error(practiceError.message);
   }
 
-  // These reference tables are small (a handful of rows per year), so they are
-  // safe to read in full. They also tell us which year is active, which then
-  // bounds the larger per-day tables below.
+  // These reference tables are small (a handful of rows per year), so a single
+  // request each is safe.
   const [monthlyGoalsResult, monthPlansResult, bonusTiersResult, driveForNineResult] =
     await Promise.all([
       supabase
@@ -225,49 +236,40 @@ export async function getPracticeData(): Promise<PracticeData> {
   }
 
   const planRows = (monthPlansResult.data ?? []) as MonthPlanRow[];
+  const planIds = planRows.map((plan) => plan.id);
 
-  // Bound the high-volume daily tables to the active year so the default
-  // 1,000-row PostgREST cap can never silently drop the current month's data.
-  // Closed prior-year months read their actuals from monthly_goals, so they do
-  // not depend on these rows.
-  const activeYear = getActiveMonth(
-    ((monthlyGoalsResult.data ?? []) as MonthlyGoalRow[]).map((goal) => ({
-      month: monthId(goal.month),
-      label: "",
-      s1pGoal: 0,
-      closed: goal.closed,
-    })),
-  ).slice(0, 4);
-  const activeYearPlanIds = planRows
-    .filter((plan) => monthId(plan.month).startsWith(activeYear))
-    .map((plan) => plan.id);
-
-  const [productionEntriesResult, scheduleDays] = await Promise.all([
-    supabase
-      .from("production_entries")
-      .select("work_date,total_production,credit_adjustments,note")
-      .eq("practice_id", practice.id)
-      .gte("work_date", `${activeYear}-01-01`)
-      .lte("work_date", `${activeYear}-12-31`)
-      .order("work_date", { ascending: true }),
-    activeYearPlanIds.length > 0
-      ? supabase
-          .from("schedule_days")
-          .select("month_plan_id,work_date,day_type,doctors,original_doctors,change_reason")
-          .in("month_plan_id", activeYearPlanIds)
-          .order("work_date", { ascending: true })
-      : Promise.resolve({ data: [], error: null }),
+  // The daily tables are read in full, across every year. Bounding them to the
+  // active year made the previous year's rows vanish at rollover: a December
+  // still waiting on its official close showed $0, and prior-year entries
+  // dropped out of the Entry page and the CSV export. fetchAllRows pages past
+  // the PostgREST row cap, so nothing is silently cut off as the tables grow.
+  const [productionRows, scheduleRows] = await Promise.all([
+    fetchAllRows<ProductionEntryRow>((from, to) =>
+      supabase
+        .from("production_entries")
+        .select("work_date,total_production,credit_adjustments,note", {
+          count: "exact",
+        })
+        .eq("practice_id", practice.id)
+        .order("work_date", { ascending: true })
+        .range(from, to),
+    ),
+    planIds.length > 0
+      ? fetchAllRows<ScheduleDayRow>((from, to) =>
+          supabase
+            .from("schedule_days")
+            .select(
+              "month_plan_id,work_date,day_type,doctors,original_doctors,change_reason",
+              { count: "exact" },
+            )
+            .in("month_plan_id", planIds)
+            .order("work_date", { ascending: true })
+            .order("month_plan_id", { ascending: true })
+            .range(from, to),
+        )
+      : Promise.resolve<ScheduleDayRow[]>([]),
   ]);
 
-  if (productionEntriesResult.error) {
-    throw new Error(productionEntriesResult.error.message);
-  }
-
-  if (scheduleDays.error) {
-    throw new Error(scheduleDays.error.message);
-  }
-
-  const scheduleRows = (scheduleDays.data ?? []) as ScheduleDayRow[];
   const monthlyGoals = ((monthlyGoalsResult.data ?? []) as MonthlyGoalRow[]).map(
     (goal) => ({
       month: monthId(goal.month),
@@ -303,9 +305,7 @@ export async function getPracticeData(): Promise<PracticeData> {
       scheduledDays,
     };
   });
-  const productionEntries = (
-    (productionEntriesResult.data ?? []) as ProductionEntryRow[]
-  ).map(
+  const productionEntries = productionRows.map(
     (entry): ProductionEntry => ({
       date: entry.work_date,
       totalProduction: Number(entry.total_production),
