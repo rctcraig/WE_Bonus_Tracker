@@ -40,6 +40,7 @@ type MonthPlanRow = {
   avg_mth_doctor_day: string | number;
   avg_friday_doctor_day: string | number;
   planned_workday_count: number;
+  tracks_doctors: boolean;
 };
 
 type ScheduleDayRow = {
@@ -49,6 +50,7 @@ type ScheduleDayRow = {
   doctors: string | number;
   original_doctors: string | number;
   change_reason: string | null;
+  attendance_confirmed_at: string | null;
 };
 
 type ProductionEntryRow = {
@@ -228,7 +230,9 @@ export async function getPracticeData({
       .order("month", { ascending: true }),
     supabase
       .from("month_plans")
-      .select("id,month,avg_mth_doctor_day,avg_friday_doctor_day,planned_workday_count")
+      .select(
+        "id,month,avg_mth_doctor_day,avg_friday_doctor_day,planned_workday_count,tracks_doctors",
+      )
       .eq("practice_id", practice.id)
       .order("month", { ascending: true }),
     supabase
@@ -285,7 +289,7 @@ export async function getPracticeData({
           supabase
             .from("schedule_days")
             .select(
-              "month_plan_id,work_date,day_type,doctors,original_doctors,change_reason",
+              "month_plan_id,work_date,day_type,doctors,original_doctors,change_reason,attendance_confirmed_at",
               { count: "exact" },
             )
             .in("month_plan_id", planIds)
@@ -326,11 +330,13 @@ export async function getPracticeData({
           doctors: Number(day.doctors),
           originalDoctors: Number(day.original_doctors),
           changeReason: day.change_reason ?? undefined,
+          attendanceConfirmed: day.attendance_confirmed_at !== null,
         }),
       );
 
     return {
       month: monthId(plan.month),
+      tracksDoctors: plan.tracks_doctors,
       plannedWorkdayCount: plan.planned_workday_count,
       plannedProductionDates: scheduledDays.map((day) => day.date),
       avgMthDoctorDay: Number(plan.avg_mth_doctor_day),

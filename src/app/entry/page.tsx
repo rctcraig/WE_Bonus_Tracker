@@ -1,6 +1,7 @@
 import { EntryClient } from "@/app/entry/entry-client";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getActiveMonth, getPracticeData } from "@/lib/data";
+import { getDoctorDaysForMonth, getDoctorRoster } from "@/lib/doctors";
 import { canEditProduction } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
@@ -39,11 +40,29 @@ export default async function EntryPage({
   const draftDate =
     plan?.scheduledDays.find((day) => !enteredDates.has(day.date))?.date ??
     `${selectedMonth}-01`;
+  // The doctor check-off appears for months planned doctor by doctor, and only
+  // for the admins and office managers who enter production. Everyone else
+  // gets no per-doctor data at all.
+  const canEdit = canEditProduction(currentProfile.role);
+  const attendance =
+    canEdit && plan?.tracksDoctors
+      ? await Promise.all([
+          getDoctorRoster(currentProfile.practiceId),
+          getDoctorDaysForMonth(currentProfile.practiceId, selectedMonth),
+        ]).then(([doctors, doctorDays]) => ({
+          doctors,
+          doctorDays,
+          confirmedDates: plan.scheduledDays
+            .filter((day) => day.attendanceConfirmed)
+            .map((day) => day.date),
+        }))
+      : null;
 
   return (
     <EntryClient
       key={selectedMonth}
-      canEditProduction={canEditProduction(currentProfile.role)}
+      canEditProduction={canEdit}
+      attendance={attendance}
       activeMonth={activeMonth}
       initialEntries={entries}
       monthOptions={availableMonths.map((goal) => ({

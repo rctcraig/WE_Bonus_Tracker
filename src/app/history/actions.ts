@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit";
 import { getCurrentProfile } from "@/lib/auth";
+import { unconfirmedEntryDates } from "@/lib/doctor-days";
+import { compactDate } from "@/lib/format";
 import {
   canCloseMonth,
   canEditProduction,
@@ -162,6 +164,65 @@ export async function closeMonth(input: {
 
   if (goal.closed) {
     return { ok: false, message: `${input.month} is already closed.` };
+  }
+
+  // A month planned doctor by doctor only closes once every day with
+  // production has its doctors confirmed; that is what makes the year-end
+  // days-worked figures exact rather than estimated.
+  const { data: monthPlan, error: monthPlanError } = await supabase
+    .from("month_plans")
+    .select("id,tracks_doctors")
+    .eq("practice_id", currentProfile.practiceId)
+    .eq("month", monthDate)
+    .maybeSingle();
+
+  if (monthPlanError) {
+    return { ok: false, message: monthPlanError.message };
+  }
+
+  if (monthPlan?.tracks_doctors) {
+    const [year, monthNumber] = input.month.split("-").map(Number);
+    const lastDay = new Date(year, monthNumber, 0).getDate();
+    const [entriesResult, scheduleResult] = await Promise.all([
+      supabase
+        .from("production_entries")
+        .select("work_date")
+        .eq("practice_id", currentProfile.practiceId)
+        .gte("work_date", monthDate)
+        .lte("work_date", `${input.month}-${String(lastDay).padStart(2, "0")}`),
+      supabase
+        .from("schedule_days")
+        .select("work_date,attendance_confirmed_at")
+        .eq("month_plan_id", monthPlan.id),
+    ]);
+
+    if (entriesResult.error || scheduleResult.error) {
+      return {
+        ok: false,
+        message: (entriesResult.error ?? scheduleResult.error)?.message ?? "",
+      };
+    }
+
+    const unconfirmed = unconfirmedEntryDates(
+      (entriesResult.data ?? []).map((entry) => String(entry.work_date)),
+      (scheduleResult.data ?? []).map((day) => ({
+        date: String(day.work_date),
+        attendanceConfirmed: day.attendance_confirmed_at !== null,
+      })),
+    );
+
+    if (unconfirmed.length > 0) {
+      const listed = unconfirmed.slice(0, 6).map(compactDate).join(", ");
+
+      return {
+        ok: false,
+        message: `Confirm which doctors worked on ${unconfirmed.length} ${
+          unconfirmed.length === 1 ? "day" : "days"
+        } before closing (${listed}${
+          unconfirmed.length > 6 ? ", ..." : ""
+        }). Do it on the Entry page.`,
+      };
+    }
   }
 
   const officialActual = Math.round(input.officialS1PActual * 100) / 100;

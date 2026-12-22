@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { closeMonth, reopenMonth } from "@/app/history/actions";
 import { StatusBadge } from "@/components/status-badge";
-import { fullDate, money } from "@/lib/format";
+import { compactDate, fullDate, money } from "@/lib/format";
 
 export type CloseMonthOption = {
   month: string;
@@ -16,6 +16,9 @@ export type CloseMonthOption = {
   officialS1PActual?: number;
   closeNote?: string;
   closedAt?: string;
+  // Entered days whose doctors are not confirmed yet. Only ever non-empty for
+  // months planned doctor by doctor; such a month cannot be closed.
+  unconfirmedDates: string[];
 };
 
 type MonthClosePanelProps = {
@@ -194,6 +197,18 @@ export function MonthClosePanel({ canReopen, months }: MonthClosePanelProps) {
                 a {money(selected.staffGoal)} goal.
               </p>
             </div>
+            {selected.unconfirmedDates.length > 0 ? (
+              <p className="rounded-lg border border-[#eed4a9] bg-[#fff6e8] px-3 py-2 text-sm font-medium text-warning">
+                {selected.unconfirmedDates.length}{" "}
+                {selected.unconfirmedDates.length === 1
+                  ? "day still needs"
+                  : "days still need"}{" "}
+                the doctors confirmed on the Entry page before this month can
+                be closed:{" "}
+                {selected.unconfirmedDates.slice(0, 6).map(compactDate).join(", ")}
+                {selected.unconfirmedDates.length > 6 ? ", ..." : ""}.
+              </p>
+            ) : null}
             <div>
               <label
                 className="text-xs font-medium uppercase tracking-[0.08em] text-muted"
@@ -213,7 +228,7 @@ export function MonthClosePanel({ canReopen, months }: MonthClosePanelProps) {
             <button
               type="button"
               onClick={submitClose}
-              disabled={isPending}
+              disabled={isPending || selected.unconfirmedDates.length > 0}
               className="flex h-11 items-center justify-center gap-2 rounded-lg bg-ink px-3 text-sm font-semibold text-white shadow-sm transition hover:bg-[#3a332b] disabled:cursor-not-allowed disabled:opacity-60"
             >
               <Lock className="h-4 w-4" aria-hidden="true" />

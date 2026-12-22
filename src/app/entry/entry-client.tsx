@@ -3,9 +3,16 @@
 import { Plus, Save, Trash2 } from "lucide-react";
 import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
+import { DoctorChips } from "@/components/doctor-chips";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  attendanceForDate,
+  doctorsForDate,
+  sumFractions,
+  type DoctorFractions,
+} from "@/lib/doctor-days";
 import { adjustedProduction, fullDate, money } from "@/lib/format";
-import type { ProductionEntry } from "@/lib/types";
+import type { Doctor, DoctorDay, ProductionEntry } from "@/lib/types";
 import {
   deleteProductionEntry,
   saveProductionEntries,
@@ -14,6 +21,17 @@ import {
 type DraftEntry = ProductionEntry & {
   id: string;
   isNew?: boolean;
+  // Set once the user ticks, unticks or confirms the doctors for this row.
+  // Until then the row shows what is on record (or the schedule).
+  attendance?: DoctorFractions;
+};
+
+// Present only for months planned doctor by doctor, and only for users who
+// enter production.
+type EntryAttendance = {
+  doctors: Doctor[];
+  doctorDays: DoctorDay[];
+  confirmedDates: string[];
 };
 
 type EntryMonthOption = {
@@ -26,6 +44,7 @@ type EntryMonthOption = {
 
 type EntryClientProps = {
   activeMonth: string;
+  attendance: EntryAttendance | null;
   canEditProduction: boolean;
   initialEntries: ProductionEntry[];
   monthOptions: EntryMonthOption[];
@@ -72,6 +91,7 @@ function isBlankNewRow(row: DraftEntry) {
 
 export function EntryClient({
   activeMonth,
+  attendance,
   canEditProduction,
   initialEntries,
   monthOptions,
@@ -101,6 +121,46 @@ export function EntryClient({
   const hasHistoricalOnly =
     initialEntries.length === 0 &&
     typeof selectedMonthHistoricalAdjustedActual === "number";
+  const confirmedDates = useMemo(
+    () => new Set(attendance?.confirmedDates ?? []),
+    [attendance],
+  );
+
+  // What the doctor chips show for a row: the user's own ticks if they touched
+  // the row, otherwise what is on record for that date (confirmed attendance,
+  // or else the schedule).
+  function attendanceShown(row: DraftEntry): DoctorFractions {
+    if (!attendance) {
+      return {};
+    }
+
+    return (
+      row.attendance ??
+      attendanceForDate(attendance.doctors, attendance.doctorDays, row.date)
+    );
+  }
+
+  // A new row confirms its doctors when it is saved. A saved row only does so
+  // if the user changed the chips or pressed Confirm, so saving today's number
+  // never silently signs off earlier days nobody looked at.
+  function willConfirmOnSave(row: DraftEntry) {
+    return Boolean(attendance) && (row.isNew || row.attendance !== undefined);
+  }
+
+  function setRowAttendance(id: string, next: DoctorFractions) {
+    setRows((current) =>
+      current.map((row) => (row.id === id ? { ...row, attendance: next } : row)),
+    );
+  }
+
+  const unconfirmedSavedRows = attendance
+    ? rows.filter(
+        (row) =>
+          !row.isNew &&
+          row.attendance === undefined &&
+          !confirmedDates.has(row.date),
+      ).length
+    : 0;
 
   function updateRow(id: string, field: keyof ProductionEntry, value: string) {
     setRows((current) =>
@@ -110,6 +170,9 @@ export function EntryClient({
               ...row,
               [field]:
                 field === "date" || field === "note" ? value : Number(value),
+              // A different date has its own schedule; drop any ticks made
+              // for the old one.
+              ...(field === "date" ? { attendance: undefined } : {}),
             }
           : row,
       ),
@@ -174,6 +237,7 @@ export function EntryClient({
           totalProduction: row.totalProduction,
           creditAdjustments: row.creditAdjustments,
           note: row.note,
+          attendance: willConfirmOnSave(row) ? attendanceShown(row) : undefined,
         })),
       );
 
@@ -183,6 +247,16 @@ export function EntryClient({
       });
 
       if (result.ok) {
+        // The saved rows are now on record: lock their dates like any other
+        // saved row and let the chips read the refreshed attendance.
+        const savedIds = new Set(rowsToSave.map((row) => row.id));
+        setRows((current) =>
+          current.map((row) =>
+            savedIds.has(row.id)
+              ? { ...row, isNew: false, attendance: undefined }
+              : row,
+          ),
+        );
         router.refresh();
       }
     });
@@ -325,6 +399,15 @@ export function EntryClient({
         </div>
       </section>
 
+      {unconfirmedSavedRows > 0 && canEditSelectedMonth ? (
+        <div className="rounded-lg border border-[#eed4a9] bg-[#fff6e8] px-4 py-3 text-sm font-medium text-warning">
+          {unconfirmedSavedRows}{" "}
+          {unconfirmedSavedRows === 1 ? "saved day still needs" : "saved days still need"}{" "}
+          the doctors confirmed. Check the chips on each, press Confirm, then
+          Save. The month cannot be closed until they are done.
+        </div>
+      ) : null}
+
       {hasHistoricalOnly ? (
         <div className="rounded-lg border border-[#eed4a9] bg-[#fff6e8] px-4 py-3 text-sm font-medium text-warning">
           {selectedMonthLabel} has a historical adjusted production total, but
@@ -355,6 +438,9 @@ export function EntryClient({
             <p className="text-sm text-muted">
               Total production minus credit adjustments equals adjusted
               production.
+              {attendance
+                ? " The doctors scheduled for each day are already ticked: untick anyone who was out, tick anyone added, and save."
+                : ""}
             </p>
           </div>
           {canEditSelectedMonth ? (
@@ -369,10 +455,17 @@ export function EntryClient({
           ) : null}
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[760px] border-collapse text-sm">
+          <table
+            className={`w-full border-collapse text-sm ${
+              attendance ? "min-w-[1120px]" : "min-w-[760px]"
+            }`}
+          >
             <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
               <tr>
                 <th className="px-5 py-3 font-semibold">Date</th>
+                {attendance ? (
+                  <th className="px-5 py-3 font-semibold">Doctors who worked</th>
+                ) : null}
                 <th className="px-5 py-3 text-right font-semibold">
                   Total production
                 </th>
@@ -395,7 +488,9 @@ export function EntryClient({
                 <tr className="border-t border-line">
                   <td
                     className="px-5 py-8 text-center text-sm text-muted"
-                    colSpan={canEditSelectedMonth ? 6 : 5}
+                    colSpan={
+                      (canEditSelectedMonth ? 6 : 5) + (attendance ? 1 : 0)
+                    }
                   >
                     No daily rows recorded for {selectedMonthLabel}.
                   </td>
@@ -424,6 +519,57 @@ export function EntryClient({
                         : ""}
                     </p>
                   </td>
+                  {attendance ? (
+                    <td className="px-5 py-3">
+                      <DoctorChips
+                        doctors={doctorsForDate(
+                          attendance.doctors,
+                          attendance.doctorDays,
+                          row.date,
+                        )}
+                        value={attendanceShown(row)}
+                        dayLabel={fullDate(row.date)}
+                        disabled={!canEditSelectedMonth}
+                        onChange={(next) => setRowAttendance(row.id, next)}
+                      />
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+                        <span className="text-muted">
+                          <span className="font-mono font-semibold text-ink">
+                            {sumFractions(attendanceShown(row))}
+                          </span>{" "}
+                          {sumFractions(attendanceShown(row)) === 1
+                            ? "doctor"
+                            : "doctors"}
+                        </span>
+                        {willConfirmOnSave(row) ? (
+                          <span className="font-semibold text-accent">
+                            Confirms when you save
+                          </span>
+                        ) : confirmedDates.has(row.date) ? (
+                          <span className="font-semibold text-success">
+                            Confirmed
+                          </span>
+                        ) : (
+                          <>
+                            <span className="font-semibold text-warning">
+                              Not confirmed
+                            </span>
+                            {canEditSelectedMonth ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setRowAttendance(row.id, attendanceShown(row))
+                                }
+                                className="rounded-md border border-line bg-panel px-2 py-0.5 font-semibold text-ink transition hover:bg-background"
+                              >
+                                Confirm
+                              </button>
+                            ) : null}
+                          </>
+                        )}
+                      </div>
+                    </td>
+                  ) : null}
                   <td className="px-5 py-3 text-right">
                     <label className="sr-only" htmlFor={`${row.id}-total`}>
                       Total production

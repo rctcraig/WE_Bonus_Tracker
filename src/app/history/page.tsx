@@ -20,6 +20,7 @@ import {
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getPracticeData } from "@/lib/data";
+import { unconfirmedEntryDates } from "@/lib/doctor-days";
 import { canEditProduction, canReopenMonth } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
@@ -68,6 +69,23 @@ export default async function HistoryPage() {
 
     return { drive, goal, officialDrift, summary };
   });
+  // Only day-level flags are used here (which days are confirmed), never who
+  // worked, so this is safe on a page every role can open.
+  function unconfirmedDatesFor(month: string) {
+    const plan = getMonthPlanFromData(data.monthPlans, month);
+
+    if (!plan?.tracksDoctors) {
+      return [];
+    }
+
+    return unconfirmedEntryDates(
+      data.productionEntries
+        .filter((entry) => entry.date.startsWith(month))
+        .map((entry) => entry.date),
+      plan.scheduledDays,
+    );
+  }
+
   const closeMonthOptions: CloseMonthOption[] = rows.map(
     ({ goal, summary }) => ({
       month: goal.month,
@@ -78,6 +96,7 @@ export default async function HistoryPage() {
       officialS1PActual: goal.officialS1PActual,
       closeNote: goal.closeNote,
       closedAt: goal.closedAt,
+      unconfirmedDates: unconfirmedDatesFor(goal.month),
     }),
   );
   const driveForNineOptions: DriveForNineOption[] = data.monthlyGoals.map(

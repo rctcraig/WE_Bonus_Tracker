@@ -45,10 +45,45 @@ export type ScheduleDay = {
   doctors: number;
   originalDoctors?: number;
   changeReason?: string;
+  // True once the doctors who actually worked were confirmed at entry.
+  attendanceConfirmed?: boolean;
+};
+
+// A doctor is in for a full day, a half day, or not at all.
+export type DoctorFraction = 0 | 0.5 | 1;
+
+export type Doctor = {
+  id: string;
+  fullName: string;
+  shortName: string;
+  sortOrder: number;
+  // Inclusive working range; undefined means open-ended.
+  firstDay?: string;
+  lastDay?: string;
+  // Usual week, Monday to Friday, used to pre-fill a new month's plan.
+  usualDays: [
+    DoctorFraction,
+    DoctorFraction,
+    DoctorFraction,
+    DoctorFraction,
+    DoctorFraction,
+  ];
+  // Contracted days keyed by year, e.g. { "2027": 200 }.
+  contractedDays: Record<string, number>;
+};
+
+export type DoctorDay = {
+  doctorId: string;
+  date: string;
+  scheduled: DoctorFraction;
+  // Undefined until the day's attendance is confirmed.
+  worked?: DoctorFraction;
 };
 
 export type MonthPlan = {
   month: string;
+  // True when the month is planned doctor by doctor rather than by headcount.
+  tracksDoctors: boolean;
   plannedWorkdayCount: number;
   plannedProductionDates: string[];
   avgMthDoctorDay: number;

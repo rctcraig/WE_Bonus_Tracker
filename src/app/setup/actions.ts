@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { logAuditEvent } from "@/lib/audit";
 import { getCurrentProfile } from "@/lib/auth";
+import { isDoctorFraction } from "@/lib/doctor-days";
 import { canEditProduction } from "@/lib/roles";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { DayType } from "@/lib/types";
@@ -14,6 +15,9 @@ type SetupScheduleDayInput = {
   doctors: number;
   originalDoctors: number;
   changeReason?: string;
+  // Doctor id -> full day (1), half day (0.5) or off (0). Sent when the month
+  // is planned doctor by doctor.
+  doctorSchedule?: Record<string, number>;
 };
 
 type SaveMonthSetupInput = {
@@ -24,8 +28,18 @@ type SaveMonthSetupInput = {
   avgMthDoctorDay: number;
   avgFridayDoctorDay: number;
   plannedWorkdayCount: number;
+  // True to plan (or keep planning) this month doctor by doctor. Once a month
+  // is saved that way it stays that way.
+  tracksDoctors?: boolean;
   scheduleDays: SetupScheduleDayInput[];
 };
+
+function lastDayOfMonth(month: string) {
+  const [year, monthNumber] = month.split("-").map(Number);
+  const day = new Date(year, monthNumber, 0).getDate();
+
+  return `${month}-${String(day).padStart(2, "0")}`;
+}
 
 function toMonthDate(month: string) {
   return `${month}-01`;
@@ -114,6 +128,40 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
 
   const supabase = getSupabaseAdminClient();
   const monthDate = toMonthDate(input.month);
+  const tracksDoctors = input.tracksDoctors === true;
+
+  if (tracksDoctors) {
+    const { data: roster, error: rosterError } = await supabase
+      .from("doctors")
+      .select("id")
+      .eq("practice_id", currentProfile.practiceId);
+
+    if (rosterError) {
+      return { ok: false, message: rosterError.message };
+    }
+
+    const rosterIds = new Set((roster ?? []).map((doctor) => doctor.id));
+
+    for (const day of scheduleDays) {
+      for (const [doctorId, fraction] of Object.entries(
+        day.doctorSchedule ?? {},
+      )) {
+        if (!rosterIds.has(doctorId)) {
+          return {
+            ok: false,
+            message: `${day.date} lists a doctor who is not on the roster. Reload and try again.`,
+          };
+        }
+
+        if (!isDoctorFraction(fraction)) {
+          return {
+            ok: false,
+            message: `Each doctor on ${day.date} must be in, a half day, or out.`,
+          };
+        }
+      }
+    }
+  }
 
   const { data: existingGoal, error: existingGoalError } = await supabase
     .from("monthly_goals")
@@ -223,6 +271,8 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
           Math.round(input.plannedWorkdayCount),
           0,
         ),
+        // Only ever switched on here; omitting it leaves the stored value.
+        ...(tracksDoctors ? { tracks_doctors: true } : {}),
       },
       { onConflict: "practice_id,month" },
     )
@@ -251,6 +301,97 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
 
     if (upsertError) {
       return { ok: false, message: upsertError.message };
+    }
+  }
+
+  let scheduledDoctorDays = 0;
+
+  if (tracksDoctors) {
+    // Days already confirmed at entry record what actually happened; Setup
+    // must not rewrite them. They are corrected on the Entry page.
+    const { data: confirmedRows, error: confirmedError } = await supabase
+      .from("schedule_days")
+      .select("work_date")
+      .eq("month_plan_id", plan.id)
+      .not("attendance_confirmed_at", "is", null);
+
+    if (confirmedError) {
+      return { ok: false, message: confirmedError.message };
+    }
+
+    const confirmedDates = new Set(
+      (confirmedRows ?? []).map((row) => String(row.work_date)),
+    );
+    const plannedRows = scheduleDays
+      .filter((day) => !confirmedDates.has(day.date))
+      .flatMap((day) =>
+        Object.entries(day.doctorSchedule ?? {}).map(([doctorId, fraction]) => ({
+          practice_id: currentProfile.practiceId,
+          doctor_id: doctorId,
+          work_date: day.date,
+          scheduled: fraction,
+        })),
+      );
+
+    scheduledDoctorDays = plannedRows.reduce(
+      (sum, row) => sum + row.scheduled,
+      0,
+    );
+
+    // Only `scheduled` is written, so a `worked` value is never touched. The
+    // database then recalculates each day's headcount from these rows.
+    if (plannedRows.length > 0) {
+      const { error: doctorDaysError } = await supabase
+        .from("doctor_days")
+        .upsert(plannedRows, { onConflict: "doctor_id,work_date" });
+
+      if (doctorDaysError) {
+        return { ok: false, message: doctorDaysError.message };
+      }
+    }
+
+    // Clear rows the plan no longer contains: days dropped from the month, and
+    // doctors no longer listed on a day that is still open to planning.
+    const { data: storedRows, error: storedError } = await supabase
+      .from("doctor_days")
+      .select("id,doctor_id,work_date")
+      .eq("practice_id", currentProfile.practiceId)
+      .gte("work_date", monthDate)
+      .lte("work_date", lastDayOfMonth(input.month));
+
+    if (storedError) {
+      return { ok: false, message: storedError.message };
+    }
+
+    const scheduledDates = new Set(scheduleDays.map((day) => day.date));
+    const plannedKeys = new Set(
+      plannedRows.map((row) => `${row.work_date}|${row.doctor_id}`),
+    );
+    const staleIds = (storedRows ?? [])
+      .filter((row) => {
+        const date = String(row.work_date);
+
+        if (!scheduledDates.has(date)) {
+          return true;
+        }
+
+        return (
+          !confirmedDates.has(date) &&
+          !plannedKeys.has(`${date}|${row.doctor_id}`)
+        );
+      })
+      .map((row) => row.id);
+
+    // Deleted in small batches: the ids travel in the request URL.
+    for (let start = 0; start < staleIds.length; start += 50) {
+      const { error: staleError } = await supabase
+        .from("doctor_days")
+        .delete()
+        .in("id", staleIds.slice(start, start + 50));
+
+      if (staleError) {
+        return { ok: false, message: staleError.message };
+      }
     }
   }
 
@@ -301,6 +442,9 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
       avg_friday_doctor_day: toCents(input.avgFridayDoctorDay),
       planned_workday_count: Math.max(Math.round(input.plannedWorkdayCount), 0),
       schedule_day_count: scheduleDays.length,
+      ...(tracksDoctors
+        ? { scheduled_doctor_days_open_to_planning: scheduledDoctorDays }
+        : {}),
     },
   });
 
@@ -308,6 +452,7 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
   revalidatePath("/setup");
   revalidatePath("/history");
   revalidatePath("/insights");
+  revalidatePath("/entry");
 
   return { ok: true, message: `${input.month} setup saved.` };
 }
