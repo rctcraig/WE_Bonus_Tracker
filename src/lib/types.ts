@@ -19,7 +19,11 @@ export type BonusTier = {
 export type MonthlyGoal = {
   month: string;
   label: string;
-  s1pGoal: number;
+  // The goal the staff bonus is paid on (stored as monthly_goals.s1p_goal).
+  staffGoal: number;
+  // S1P's board budget for the month. Only present for viewers allowed to see
+  // it, and only once it has been entered.
+  masterGoal?: number;
   closed: boolean;
   profitabilityStatus?: ProfitabilityStatus;
   officialS1PActual?: number;

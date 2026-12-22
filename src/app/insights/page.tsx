@@ -18,7 +18,8 @@ import {
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getActiveMonth, getPracticeData } from "@/lib/data";
-import { canViewInsights } from "@/lib/roles";
+import { pctOf, summarizeMasterBudget } from "@/lib/master-budget";
+import { canViewInsights, canViewMasterGoal } from "@/lib/roles";
 import type { MonthPlan, MonthlyGoal, ProductionEntry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -28,6 +29,7 @@ type MonthInsight = {
   label: string;
   shortLabel: string;
   goal: number;
+  masterGoal?: number;
   actual: number;
   forecast: number;
   pct: number;
@@ -79,13 +81,14 @@ function monthRows(
         month: goal.month,
         label: goal.label,
         shortLabel: shortMonth(goal.month),
-        goal: goal.s1pGoal,
+        goal: goal.staffGoal,
+        masterGoal: goal.masterGoal,
         actual: summary.actual,
         forecast,
         pct: summary.pctOfGoal,
-        forecastPct: goal.s1pGoal > 0 ? (forecast / goal.s1pGoal) * 100 : 0,
-        variance: summary.actual - goal.s1pGoal,
-        forecastVariance: forecast - goal.s1pGoal,
+        forecastPct: goal.staffGoal > 0 ? (forecast / goal.staffGoal) * 100 : 0,
+        variance: summary.actual - goal.staffGoal,
+        forecastVariance: forecast - goal.staffGoal,
         enteredDays: monthEntries.length,
         sourceLabel:
           monthEntries.length > 0
@@ -127,7 +130,9 @@ export default async function InsightsPage({
     redirect("/");
   }
 
-  const data = await getPracticeData();
+  const data = await getPracticeData({
+    includeMasterGoals: canViewMasterGoal(profile.role),
+  });
   const params = await searchParams;
   const activeMonth = getActiveMonth(data.monthlyGoals);
   const activeYear = activeMonth.slice(0, 4);
@@ -148,7 +153,7 @@ export default async function InsightsPage({
   const ytdForecast = rows.reduce((sum, row) => sum + row.forecast, 0);
   const annualGoal = data.monthlyGoals
     .filter((goal) => goal.month.startsWith(selectedYear))
-    .reduce((sum, goal) => sum + goal.s1pGoal, 0);
+    .reduce((sum, goal) => sum + goal.staffGoal, 0);
   const ytdPct = ytdGoal > 0 ? (ytdActual / ytdGoal) * 100 : 0;
   const ytdForecastPct = ytdGoal > 0 ? (ytdForecast / ytdGoal) * 100 : 0;
   const ytdVariance = ytdActual - ytdGoal;
@@ -168,6 +173,25 @@ export default async function InsightsPage({
   const historicalMonthCount = rows.filter(
     (row) => row.usesHistoricalActual,
   ).length;
+  // The second scoreboard: the same months measured against S1P's master
+  // budget. Undefined until at least one month in view has a master goal.
+  const master = summarizeMasterBudget(
+    rows.map((row) => ({
+      month: row.month,
+      staffGoal: row.goal,
+      masterGoal: row.masterGoal,
+      actual: row.actual,
+      forecast: row.forecast,
+    })),
+  );
+  const yearGoals = data.monthlyGoals.filter((goal) =>
+    goal.month.startsWith(selectedYear),
+  );
+  const yearMasterGoals = yearGoals.flatMap((goal) =>
+    typeof goal.masterGoal === "number" ? [goal.masterGoal] : [],
+  );
+  const annualMasterGoal = yearMasterGoals.reduce((sum, goal) => sum + goal, 0);
+  const rowLabel = new Map(rows.map((row) => [row.month, row.label]));
   const bestMonth = rows.reduce<MonthInsight | null>(
     (best, row) => (!best || row.pct > best.pct ? row : best),
     null,
@@ -209,8 +233,8 @@ export default async function InsightsPage({
             YTD production insights
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted sm:text-base">
-            A bigger-picture view of adjusted production against S1P goals,
-            separate from the staff bonus tier view.
+            A bigger-picture view of adjusted production against the staff
+            goal and, once entered, S1P&apos;s master budget.
           </p>
         </div>
         <div className="rounded-lg border border-line bg-panel px-4 py-3 shadow-sm">
@@ -256,6 +280,202 @@ export default async function InsightsPage({
           icon={<CalendarDays className="h-4 w-4" aria-hidden="true" />}
         />
       </section>
+
+      {master ? (
+        <section className="rounded-lg border border-line bg-panel p-5 shadow-sm">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-ink">Two budgets</h2>
+              <p className="max-w-2xl text-sm text-muted">
+                The same production against the staff goal, which sets the
+                bonus, and S1P&apos;s master budget. Forecast through{" "}
+                {currentMonth?.label ?? "the latest month"}. Not shown to
+                staff.
+              </p>
+            </div>
+            <StatusBadge
+              tone={master.forecastVarianceToMaster >= 0 ? "good" : "warning"}
+            >
+              {money(Math.abs(master.forecastVarianceToMaster))}{" "}
+              {master.forecastVarianceToMaster >= 0 ? "ahead of" : "behind"}{" "}
+              master
+            </StatusBadge>
+          </div>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-2">
+            <ProgressBar
+              value={master.forecastPctOfStaff}
+              marker={100}
+              label={`Staff goal: ${percent(master.forecastPctOfStaff)} of ${money(
+                master.staffGoal,
+              )}`}
+            />
+            <ProgressBar
+              value={master.forecastPctOfMaster}
+              marker={100}
+              label={`Master budget: ${percent(
+                master.forecastPctOfMaster,
+              )} of ${money(master.masterGoal)}`}
+            />
+          </div>
+
+          <dl className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="border-t border-line pt-3">
+              <dt className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+                Against staff goal
+              </dt>
+              <dd
+                className={
+                  master.forecastVarianceToStaff >= 0
+                    ? "mt-1 text-xl font-semibold text-success"
+                    : "mt-1 text-xl font-semibold text-danger"
+                }
+              >
+                {money(master.forecastVarianceToStaff)}
+              </dd>
+            </div>
+            <div className="border-t border-line pt-3">
+              <dt className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+                Against master budget
+              </dt>
+              <dd
+                className={
+                  master.forecastVarianceToMaster >= 0
+                    ? "mt-1 text-xl font-semibold text-success"
+                    : "mt-1 text-xl font-semibold text-danger"
+                }
+              >
+                {money(master.forecastVarianceToMaster)}
+              </dd>
+            </div>
+            <div className="border-t border-line pt-3">
+              <dt className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+                Master asks for more
+              </dt>
+              <dd className="mt-1 text-xl font-semibold text-ink">
+                {money(master.budgetGap)}
+              </dd>
+            </div>
+            <div className="border-t border-line pt-3">
+              <dt className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+                {selectedYear} master budget
+              </dt>
+              <dd className="mt-1 text-xl font-semibold text-ink">
+                {money(annualMasterGoal)}
+              </dd>
+              {yearMasterGoals.length < yearGoals.length ? (
+                <p className="mt-1 text-xs text-muted">
+                  {yearMasterGoals.length} of {yearGoals.length} months entered
+                </p>
+              ) : null}
+            </div>
+          </dl>
+
+          <div className="mt-6 overflow-x-auto">
+            <table className="w-full min-w-[720px] border-collapse text-sm">
+              <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
+                <tr>
+                  <th className="px-4 py-3 font-semibold">Month</th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    Production
+                  </th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    Staff goal
+                  </th>
+                  <th className="px-4 py-3 text-right font-semibold">%</th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    Master goal
+                  </th>
+                  <th className="px-4 py-3 text-right font-semibold">%</th>
+                  <th className="px-4 py-3 text-right font-semibold">
+                    To master
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {master.months.map((month) => {
+                  const toMaster = month.forecast - month.masterGoal;
+
+                  return (
+                    <tr key={month.month} className="border-t border-line">
+                      <td className="px-4 py-3 font-medium text-ink">
+                        {rowLabel.get(month.month) ?? month.month}
+                        {month.month === activeMonth ? (
+                          <span className="ml-2 text-xs font-normal text-muted">
+                            forecast
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-ink">
+                        {money(month.forecast)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-muted">
+                        {money(month.staffGoal)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-ink">
+                        {percent(pctOf(month.forecast, month.staffGoal))}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-muted">
+                        {money(month.masterGoal)}
+                      </td>
+                      <td className="px-4 py-3 text-right font-mono text-ink">
+                        {percent(pctOf(month.forecast, month.masterGoal))}
+                      </td>
+                      <td
+                        className={`px-4 py-3 text-right font-mono ${
+                          toMaster >= 0 ? "text-success" : "text-danger"
+                        }`}
+                      >
+                        {money(toMaster)}
+                      </td>
+                    </tr>
+                  );
+                })}
+                <tr className="border-t-2 border-line font-semibold">
+                  <td className="px-4 py-3 text-ink">Total</td>
+                  <td className="px-4 py-3 text-right font-mono text-ink">
+                    {money(master.forecast)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-muted">
+                    {money(master.staffGoal)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-ink">
+                    {percent(master.forecastPctOfStaff)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-muted">
+                    {money(master.masterGoal)}
+                  </td>
+                  <td className="px-4 py-3 text-right font-mono text-ink">
+                    {percent(master.forecastPctOfMaster)}
+                  </td>
+                  <td
+                    className={`px-4 py-3 text-right font-mono ${
+                      master.forecastVarianceToMaster >= 0
+                        ? "text-success"
+                        : "text-danger"
+                    }`}
+                  >
+                    {money(master.forecastVarianceToMaster)}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          {master.missingMonths > 0 ? (
+            <p className="mt-3 text-xs text-muted">
+              {master.missingMonths}{" "}
+              {master.missingMonths === 1 ? "month has" : "months have"} no
+              master goal entered and {master.missingMonths === 1 ? "is" : "are"}{" "}
+              left out of this comparison.
+            </p>
+          ) : null}
+        </section>
+      ) : selectedYear === activeYear ? (
+        <p className="rounded-lg border border-dashed border-line bg-panel px-4 py-3 text-sm text-muted">
+          No master goals are entered for {selectedYear}. Add S1P&apos;s board
+          budget for a month in Setup to track it here beside the staff goal.
+        </p>
+      ) : null}
 
       <section className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
         <div className="rounded-lg border border-line bg-panel p-5 shadow-sm">
@@ -388,7 +608,8 @@ export default async function InsightsPage({
           <div>
             <h2 className="text-lg font-semibold text-ink">Monthly view</h2>
             <p className="text-sm text-muted">
-              Each row compares adjusted production with the S1P monthly goal.
+              Each row compares adjusted production with the monthly staff
+              goal.
             </p>
           </div>
           <StatusBadge tone="neutral">

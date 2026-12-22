@@ -108,13 +108,13 @@ export async function GET(request: NextRequest) {
       plan,
       monthEntries,
     );
-    const variance = summary.forecast - goal.s1pGoal;
+    const variance = summary.forecast - goal.staffGoal;
 
     jobs.mondaySummary = await sendPushToPractice(
       data.practice.id,
       {
         title: `${goal.label} week kickoff`,
-        body: `${money(summary.actual)} of ${money(goal.s1pGoal)} (${percent(
+        body: `${money(summary.actual)} of ${money(goal.staffGoal)} (${percent(
           summary.pctOfGoal,
         )}). Forecast ${money(summary.forecast)}, ${
           variance >= 0 ? "ahead" : "behind"

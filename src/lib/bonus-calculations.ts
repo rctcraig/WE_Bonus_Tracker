@@ -96,7 +96,7 @@ export function summarizeMonth(
       goal.historicalAdjustedActual ??
       entryTotal
     : goal.historicalAdjustedActual ?? entryTotal;
-  const pctOfGoal = goal.s1pGoal > 0 ? (actual / goal.s1pGoal) * 100 : 0;
+  const pctOfGoal = goal.staffGoal > 0 ? (actual / goal.staffGoal) * 100 : 0;
   const enteredDates = new Set(entries.map((entry) => entry.date));
   // A month with a historical monthly total (or a closed month) is already
   // fully realized: `actual` is the final number. Counting its scheduled days
@@ -137,10 +137,10 @@ export function summarizeMonth(
     goal,
     pctOfGoal,
     remainingExpected,
-    remainingNeeded: Math.max(goal.s1pGoal - actual, 0),
+    remainingNeeded: Math.max(goal.staffGoal - actual, 0),
     remainingSchedule,
     scheduleChangeImpact,
-    varianceToGoal: actual - goal.s1pGoal,
+    varianceToGoal: actual - goal.staffGoal,
   };
 }
 
@@ -166,7 +166,7 @@ export function summarizeQuarterFromData(
   const quarterGoals = quarter.months.map((month) =>
     getMonthGoalFromData(goals, month),
   );
-  const goal = quarterGoals.reduce((sum, item) => sum + item.s1pGoal, 0);
+  const goal = quarterGoals.reduce((sum, item) => sum + item.staffGoal, 0);
   const actual = quarterGoals.reduce((sum, item) => {
     const monthEntries = entries.filter((entry) =>
       entry.date.startsWith(item.month),
@@ -219,7 +219,7 @@ export function summarizeQuarterProjectionFromData(
       return sum + summary.forecast;
     }
 
-    return sum + goal.s1pGoal;
+    return sum + goal.staffGoal;
   }, 0);
   const projectedPct = base.goal > 0 ? (projected / base.goal) * 100 : 0;
   const projectedTier = tierForPercent(tiers, projectedPct);
@@ -238,7 +238,7 @@ export function summarizeDriveForNine(
   campaign: DriveForNineCampaign,
   monthSummary: ReturnType<typeof summarizeMonth>,
 ) {
-  const threshold = monthSummary.goal.s1pGoal * (campaign.qualificationPct / 100);
+  const threshold = monthSummary.goal.staffGoal * (campaign.qualificationPct / 100);
   const qualified = monthSummary.actual >= threshold;
 
   if (!campaign.active) {

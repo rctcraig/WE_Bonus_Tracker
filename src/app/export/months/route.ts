@@ -5,6 +5,8 @@ import {
 } from "@/lib/bonus-calculations";
 import { toCsv } from "@/lib/csv";
 import { getPracticeData } from "@/lib/data";
+import { pctOf } from "@/lib/master-budget";
+import { canViewMasterGoal } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -15,11 +17,14 @@ export async function GET() {
     return new Response("Sign in to download exports.", { status: 401 });
   }
 
-  const data = await getPracticeData();
+  // Any signed-in user can download this file, so the master goal columns are
+  // added only for roles allowed to see S1P's board budget.
+  const includeMaster = canViewMasterGoal(profile.role);
+  const data = await getPracticeData({ includeMasterGoals: includeMaster });
   const csv = toCsv(
     [
       "month",
-      "s1p_goal",
+      "staff_goal",
       "actual",
       "pct_of_goal",
       "variance",
@@ -29,6 +34,7 @@ export async function GET() {
       "closed",
       "profitability_status",
       "close_note",
+      ...(includeMaster ? ["master_goal", "pct_of_master_goal"] : []),
     ],
     data.monthlyGoals.map((goal) => {
       const entries = data.productionEntries.filter((entry) =>
@@ -42,7 +48,7 @@ export async function GET() {
 
       return [
         goal.month,
-        goal.s1pGoal,
+        goal.staffGoal,
         summary.actual,
         Number(summary.pctOfGoal.toFixed(2)),
         summary.varianceToGoal,
@@ -52,6 +58,14 @@ export async function GET() {
         goal.closed,
         goal.profitabilityStatus,
         goal.closeNote,
+        ...(includeMaster
+          ? [
+              goal.masterGoal ?? null,
+              typeof goal.masterGoal === "number"
+                ? Number(pctOf(summary.actual, goal.masterGoal).toFixed(2))
+                : null,
+            ]
+          : []),
       ];
     }),
   );

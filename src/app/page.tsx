@@ -33,6 +33,8 @@ import {
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getActiveMonth, getPracticeData } from "@/lib/data";
+import { pctOf } from "@/lib/master-budget";
+import { canViewMasterGoal } from "@/lib/roles";
 import type {
   DayType,
   MonthPlan,
@@ -214,8 +216,10 @@ function buildPacePoints(
 }
 
 export default async function Home() {
-  await requireCurrentProfile();
-  const data = await getPracticeData();
+  const profile = await requireCurrentProfile();
+  const data = await getPracticeData({
+    includeMasterGoals: canViewMasterGoal(profile.role),
+  });
 
   // A fresh database has no monthly goals yet; every summary below assumes at
   // least one, so point at Setup instead of crashing with "Missing goal".
@@ -227,7 +231,7 @@ export default async function Home() {
             No months set up yet
           </h1>
           <p className="mx-auto mt-2 max-w-xl text-sm leading-6 text-muted">
-            The tracker needs at least one month with an S1P goal before it can
+            The tracker needs at least one month with a staff goal before it can
             show production progress. An admin or office manager can add the
             first month from the Setup page.
           </p>
@@ -277,7 +281,14 @@ export default async function Home() {
   );
   const lastEntry = monthEntries.at(-1);
   const monthForecastVariance =
-    currentMonthSummary.forecast - monthGoal.s1pGoal;
+    currentMonthSummary.forecast - monthGoal.staffGoal;
+  // Present only for viewers allowed to see S1P's master budget, and only once
+  // it has been entered for the month.
+  const monthMasterGoal = monthGoal.masterGoal;
+  const monthMasterForecastVariance =
+    monthMasterGoal === undefined
+      ? undefined
+      : currentMonthSummary.forecast - monthMasterGoal;
   const schedulePaceVariance =
     currentMonthSummary.actual - currentMonthSummary.expectedThroughEntries;
   const remainingCapacityNeed =
@@ -376,8 +387,8 @@ export default async function Home() {
           title={`${monthGoal.label} adjusted`}
           value={money(currentMonthSummary.actual)}
           detail={`${percent(currentMonthSummary.pctOfGoal)} of ${money(
-            monthGoal.s1pGoal,
-          )} S1P goal`}
+            monthGoal.staffGoal,
+          )} staff goal`}
           icon={<LineChart className="h-4 w-4" aria-hidden="true" />}
           tone="neutral"
         />
@@ -426,11 +437,11 @@ export default async function Home() {
           <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
             <div>
               <h2 className="text-lg font-semibold text-ink">
-                {monthGoal.label} S1P target
+                {monthGoal.label} staff goal
               </h2>
               <p className="text-sm text-muted">
-                Official goal first; doctor-day capacity tells us how much room
-                we have.
+                The goal the bonus is paid on; doctor-day capacity tells us how
+                much room we have.
               </p>
             </div>
             <StatusBadge tone={monthForecastVariance >= 0 ? "good" : "danger"}>
@@ -442,7 +453,7 @@ export default async function Home() {
           <div className="mt-6 space-y-6">
             <ProgressBar
               value={currentMonthSummary.pctOfGoal}
-              label={`S1P monthly goal progress: ${percent(
+              label={`Staff goal progress: ${percent(
                 currentMonthSummary.pctOfGoal,
               )}`}
             />
@@ -490,8 +501,30 @@ export default async function Home() {
             {lastEntry ? compactDate(lastEntry.date) : "latest entry"} is{" "}
             {money(Math.abs(schedulePaceVariance))}{" "}
             {schedulePaceVariance >= 0 ? "above" : "below"} expected. Useful
-            context, but the S1P goal is the scoreboard.
+            context, but the staff goal is the scoreboard.
           </p>
+          {monthMasterGoal !== undefined &&
+          monthMasterForecastVariance !== undefined ? (
+            <p className="mt-3 rounded-lg border border-line px-3 py-2 text-sm text-muted">
+              <span className="font-semibold text-ink">Master budget:</span>{" "}
+              {percent(pctOf(currentMonthSummary.actual, monthMasterGoal))} of{" "}
+              {money(monthMasterGoal)} so far; forecast{" "}
+              <span
+                className={
+                  monthMasterForecastVariance >= 0
+                    ? "font-semibold text-success"
+                    : "font-semibold text-danger"
+                }
+              >
+                {money(Math.abs(monthMasterForecastVariance))}{" "}
+                {monthMasterForecastVariance >= 0 ? "ahead" : "behind"}
+              </span>
+              . Not shown to staff.{" "}
+              <Link href="/insights" className="font-semibold text-ink underline">
+                Compare both budgets
+              </Link>
+            </p>
+          ) : null}
         </div>
 
         <div className="rounded-lg border-2 border-success bg-panel p-5 shadow-sm">
@@ -501,8 +534,8 @@ export default async function Home() {
                 {currentQuarter.label} staff bonus
               </h2>
               <p className="text-sm text-muted">
-                Projected from entered actuals, open-month forecasts, and S1P
-                goals for future months until setup is entered.
+                Projected from entered actuals, open-month forecasts, and
+                staff goals for future months until setup is entered.
               </p>
             </div>
             <StatusBadge tone={profitabilityTone}>
@@ -612,7 +645,7 @@ export default async function Home() {
               </h2>
               <p className="text-sm text-muted">
                 Cumulative adjusted production against the scheduled doctor-day
-                pace and the S1P goal.
+                pace and the staff goal.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs font-semibold">
@@ -626,12 +659,12 @@ export default async function Home() {
               </span>
               <span className="inline-flex items-center gap-1 text-ink">
                 <span className="h-0.5 w-5 bg-ink" />
-                Goal {money(monthGoal.s1pGoal)}
+                Goal {money(monthGoal.staffGoal)}
               </span>
             </div>
           </div>
           <div className="mt-6">
-            <MonthPaceChart goal={monthGoal.s1pGoal} points={pacePoints} />
+            <MonthPaceChart goal={monthGoal.staffGoal} points={pacePoints} />
           </div>
           {monthEntries.length === 0 ? (
             <p className="mt-3 text-sm text-muted">

@@ -33,7 +33,9 @@ type DraftScheduleDay = {
 
 type SetupDraft = {
   month: string;
-  s1pGoal: number;
+  staffGoal: number;
+  // null while the master goal has not been entered for the month.
+  masterGoal: number | null;
   avgMthDoctorDay: number;
   avgFridayDoctorDay: number;
   plannedWorkdayCount: number;
@@ -46,6 +48,9 @@ type SetupClientProps = {
   initialMonth: string;
   plans: MonthPlan[];
   productionEntries: ProductionEntry[];
+  // True only for roles allowed to see S1P's board budget. For everyone else
+  // the server never sends master goals, so there is nothing to show.
+  showMasterGoal: boolean;
 };
 
 type AverageRecommendation = {
@@ -99,7 +104,8 @@ function draftForMonth(
     month,
     // Keep cents: rounding here would silently rewrite a $1,108,492.51 goal
     // to $1,108,493.00 on the next save.
-    s1pGoal: goal?.s1pGoal ?? 0,
+    staffGoal: goal?.staffGoal ?? 0,
+    masterGoal: goal?.masterGoal ?? null,
     avgMthDoctorDay:
       plan?.avgMthDoctorDay ??
       recommendation.mthAverage ??
@@ -204,6 +210,7 @@ export function SetupClient({
   initialMonth,
   plans,
   productionEntries,
+  showMasterGoal,
 }: SetupClientProps) {
   const router = useRouter();
   const initialRecommendation = averageRecommendationForMonth(
@@ -294,6 +301,14 @@ export function SetupClient({
     setDraft((current) => ({ ...current, [field]: value }));
   }
 
+  function updateMasterGoal(value: string) {
+    // An empty box means "not entered", which is different from a $0 goal.
+    setDraft((current) => ({
+      ...current,
+      masterGoal: value.trim() === "" ? null : Number(value),
+    }));
+  }
+
   function updateDraft(field: keyof SetupDraft, value: number | string) {
     setDraft((current) => ({
       ...current,
@@ -367,7 +382,10 @@ export function SetupClient({
     startTransition(async () => {
       const result = await saveMonthSetup({
         month: draft.month,
-        s1pGoal: draft.s1pGoal,
+        staffGoal: draft.staffGoal,
+        // Left undefined for viewers who cannot see it, so a save can never
+        // clear a master goal the page did not show.
+        masterGoal: showMasterGoal ? draft.masterGoal : undefined,
         avgMthDoctorDay: draft.avgMthDoctorDay,
         avgFridayDoctorDay: draft.avgFridayDoctorDay,
         plannedWorkdayCount: draft.plannedWorkdayCount,
@@ -471,9 +489,15 @@ export function SetupClient({
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
-          title="S1P goal"
-          value={money(draft.s1pGoal)}
-          detail={`${money(expectedCapacity)} scheduled capacity`}
+          title="Staff goal"
+          value={money(draft.staffGoal)}
+          detail={
+            showMasterGoal && draft.masterGoal !== null
+              ? `${money(draft.masterGoal)} master goal · ${money(
+                  expectedCapacity,
+                )} scheduled capacity`
+              : `${money(expectedCapacity)} scheduled capacity`
+          }
           icon={<ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
         />
         <MetricCard
@@ -513,17 +537,39 @@ export function SetupClient({
           </div>
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
             <label className="text-sm font-medium text-ink">
-              S1P goal
+              Staff goal
               <input
                 type="number"
                 min="0"
                 step="0.01"
-                value={draft.s1pGoal}
+                value={draft.staffGoal}
                 disabled={!canEditSelectedMonth}
-                onChange={(event) => updateDraft("s1pGoal", event.target.value)}
+                onChange={(event) => updateDraft("staffGoal", event.target.value)}
                 className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3 text-right font-mono text-ink disabled:bg-background disabled:text-muted"
               />
+              <span className="mt-1 block text-xs font-normal text-muted">
+                The staff bonus is paid on this goal.
+              </span>
             </label>
+            {showMasterGoal ? (
+              <label className="text-sm font-medium text-ink">
+                Master goal
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  placeholder="Not entered"
+                  value={draft.masterGoal ?? ""}
+                  disabled={!canEditSelectedMonth}
+                  onChange={(event) => updateMasterGoal(event.target.value)}
+                  className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3 text-right font-mono text-ink disabled:bg-background disabled:text-muted"
+                />
+                <span className="mt-1 block text-xs font-normal text-muted">
+                  S1P&apos;s board budget. Tracked on Insights; never used for
+                  the bonus and not shown to staff.
+                </span>
+              </label>
+            ) : null}
             <label className="text-sm font-medium text-ink">
               Expected workdays
               <input
