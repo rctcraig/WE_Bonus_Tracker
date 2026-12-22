@@ -116,6 +116,37 @@ roles, and row level security on `master_goals` blocks them at the database.
 Existing databases need `supabase/migrations/0002_master_goals.sql` applied
 before this version is deployed.
 
+## Locked Goals and Adjustments
+
+Once a year's twelve monthly goals are agreed, an admin or office manager
+locks them from History. From then on:
+
+- The stored goals (`monthly_goals.s1p_goal`, `master_goals.amount`) are the
+  original budget and Setup can no longer change them.
+- Changes are recorded on History as adjustments: an amount per month over a
+  range of open months, on the staff goal, the master goal or both, with a
+  kind (associate step-up, contract-day change, correction, other) and a
+  reason. Rows in `goal_adjustments` are append-only; to undo one, record the
+  opposite.
+- The goal in force everywhere (bonus tiers, forecasts, Insights, exports) is
+  the original plus its adjustments, worked out in `getPracticeData`.
+- Only an admin can unlock a year, with a reason.
+
+Staff-goal adjustments are visible to everyone who can see the staff goal;
+master-budget adjustments only to roles that can see the master budget.
+
+## Year-End Report
+
+`/year-end` (linked from Insights) reports, for a year: production, doctor-days
+worked and production per doctor-day for Monday-Thursday and for Fridays, the
+average number of doctors working per day, and how complete the year's records
+are. Admins and office managers also see each doctor's confirmed days against
+contract. Both tables download as CSV. These are the measured figures the next
+budget starts from.
+
+Existing databases need `supabase/migrations/0006_goal_adjustments.sql`
+applied before this version is deployed.
+
 ## My Numbers
 
 A doctor can keep their own production figures privately, next to the group's.

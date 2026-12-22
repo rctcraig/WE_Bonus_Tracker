@@ -226,6 +226,50 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["doctors"]["Insert"]>;
         Relationships: [];
       };
+      goal_locks: {
+        Row: {
+          practice_id: string;
+          year: number;
+          locked_at: string;
+          locked_by: string | null;
+        };
+        Insert: {
+          practice_id: string;
+          year: number;
+          locked_at?: string;
+          locked_by?: string | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["goal_locks"]["Insert"]>;
+        Relationships: [];
+      };
+      goal_adjustments: {
+        Row: {
+          id: string;
+          practice_id: string;
+          month: string;
+          basis: "staff" | "master";
+          amount: number;
+          kind: "associate_step_up" | "contract_change" | "correction" | "other";
+          reason: string;
+          created_by: string | null;
+          created_at: string;
+        };
+        Insert: {
+          id?: string;
+          practice_id: string;
+          month: string;
+          basis: "staff" | "master";
+          amount: number;
+          kind: "associate_step_up" | "contract_change" | "correction" | "other";
+          reason: string;
+          created_by?: string | null;
+          created_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["goal_adjustments"]["Insert"]
+        >;
+        Relationships: [];
+      };
       private_daily_production: {
         Row: {
           user_id: string;

@@ -20,8 +20,18 @@ import {
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getPracticeData } from "@/lib/data";
+import {
+  GoalAdjustmentsPanel,
+  type GoalYearOption,
+} from "@/app/history/goal-adjustments-panel";
+import { getActiveMonth } from "@/lib/data";
 import { unconfirmedEntryDates } from "@/lib/doctor-days";
-import { canEditProduction, canReopenMonth } from "@/lib/roles";
+import { goalAdjustmentKindLabels } from "@/lib/goal-adjustments";
+import {
+  canEditProduction,
+  canReopenMonth,
+  canViewMasterGoal,
+} from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +39,41 @@ export default async function HistoryPage() {
   const currentProfile = await requireCurrentProfile();
   const canManageMonths = canEditProduction(currentProfile.role);
   const canSetProfitability = canManageMonths;
-  const data = await getPracticeData();
+  // The master budget (and its adjustments) is only loaded for roles allowed
+  // to see it; the month table below shows the staff goal to everyone.
+  const showMaster = canViewMasterGoal(currentProfile.role);
+  const data = await getPracticeData({ includeMasterGoals: showMaster });
+  const goalYearOptions: GoalYearOption[] = [
+    ...new Set(data.monthlyGoals.map((goal) => goal.month.slice(0, 4))),
+  ]
+    .sort()
+    .map((year) => {
+      const yearGoals = data.monthlyGoals.filter((goal) =>
+        goal.month.startsWith(year),
+      );
+
+      return {
+        year,
+        locked: data.lockedYears.includes(year),
+        monthCount: yearGoals.length,
+        openMonths: yearGoals
+          .filter((goal) => !goal.closed)
+          .map((goal) => ({ month: goal.month, label: goal.label })),
+      };
+    });
+  const activeYear = getActiveMonth(data.monthlyGoals).slice(0, 4);
+  const goalLabel = new Map(
+    data.monthlyGoals.map((goal) => [
+      goal.month,
+      `${goal.label} ${goal.month.slice(0, 4)}`,
+    ]),
+  );
+  const adjustmentDate = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+  });
   const years = [
     ...new Set(data.monthlyGoals.map((goal) => goal.month.slice(0, 4))),
   ].sort();
@@ -219,6 +263,71 @@ export default async function HistoryPage() {
             months={closeMonthOptions}
           />
           <DriveForNinePanel options={driveForNineOptions} />
+          <div className="lg:col-span-2">
+            <GoalAdjustmentsPanel
+              years={goalYearOptions}
+              initialYear={
+                goalYearOptions.some((option) => option.year === activeYear)
+                  ? activeYear
+                  : (goalYearOptions.at(-1)?.year ?? activeYear)
+              }
+              canUnlock={canReopenMonth(currentProfile.role)}
+              showMaster={showMaster}
+            />
+          </div>
+        </section>
+      ) : null}
+
+      {data.goalAdjustments.length > 0 ? (
+        <section className="rounded-lg border border-line bg-panel shadow-sm">
+          <div className="border-b border-line p-5">
+            <h2 className="text-lg font-semibold text-ink">Goal adjustments</h2>
+            <p className="text-sm text-muted">
+              Every change to a locked goal, newest first. The goal in force
+              is the original budget plus these.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[820px] border-collapse text-sm">
+              <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
+                <tr>
+                  <th className="px-5 py-3 font-semibold">Recorded</th>
+                  <th className="px-5 py-3 font-semibold">Month</th>
+                  <th className="px-5 py-3 font-semibold">Goal</th>
+                  <th className="px-5 py-3 font-semibold">Kind</th>
+                  <th className="px-5 py-3 text-right font-semibold">Amount</th>
+                  <th className="px-5 py-3 font-semibold">Reason</th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.goalAdjustments.map((adjustment) => (
+                  <tr key={adjustment.id} className="border-t border-line">
+                    <td className="whitespace-nowrap px-5 py-3 text-muted">
+                      {adjustmentDate.format(new Date(adjustment.createdAt))}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3 font-medium text-ink">
+                      {goalLabel.get(adjustment.month) ?? adjustment.month}
+                    </td>
+                    <td className="px-5 py-3 text-muted">
+                      {adjustment.basis === "staff" ? "Staff" : "Master"}
+                    </td>
+                    <td className="px-5 py-3 text-muted">
+                      {goalAdjustmentKindLabels[adjustment.kind]}
+                    </td>
+                    <td
+                      className={`px-5 py-3 text-right font-mono ${
+                        adjustment.amount >= 0 ? "text-ink" : "text-danger"
+                      }`}
+                    >
+                      {adjustment.amount >= 0 ? "+" : "-"}
+                      {money(Math.abs(adjustment.amount))}
+                    </td>
+                    <td className="px-5 py-3 text-muted">{adjustment.reason}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </section>
       ) : null}
 
@@ -252,6 +361,12 @@ export default async function HistoryPage() {
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink">
                       {money(goal.staffGoal)}
+                      {goal.baseStaffGoal !== undefined &&
+                      goal.baseStaffGoal !== goal.staffGoal ? (
+                        <span className="block text-xs text-muted">
+                          original {money(goal.baseStaffGoal)}
+                        </span>
+                      ) : null}
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink">
                       {summary.actual ? money(summary.actual) : "-"}

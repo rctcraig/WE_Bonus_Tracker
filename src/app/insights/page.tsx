@@ -322,15 +322,23 @@ export default async function InsightsPage({
             goal and, once entered, S1P&apos;s master budget.
           </p>
         </div>
-        <div className="rounded-lg border border-line bg-panel px-4 py-3 shadow-sm">
-          <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
-            Best month
-          </p>
-          <p className="mt-1 text-lg font-semibold text-ink">
-            {bestMonth
-              ? `${bestMonth.label} at ${percent(bestMonth.pct)}`
-              : "No months yet"}
-          </p>
+        <div className="flex flex-col items-start gap-3 sm:items-end">
+          <Link
+            href={`/year-end?year=${selectedYear}`}
+            className="flex h-11 items-center justify-center rounded-lg border border-line bg-panel px-4 text-sm font-semibold text-ink shadow-sm transition hover:bg-background"
+          >
+            {selectedYear} year-end report
+          </Link>
+          <div className="rounded-lg border border-line bg-panel px-4 py-3 shadow-sm">
+            <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
+              Best month
+            </p>
+            <p className="mt-1 text-lg font-semibold text-ink">
+              {bestMonth
+                ? `${bestMonth.label} at ${percent(bestMonth.pct)}`
+                : "No months yet"}
+            </p>
+          </div>
         </div>
       </section>
 

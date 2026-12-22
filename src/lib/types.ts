@@ -24,12 +24,37 @@ export type MonthlyGoal = {
   // S1P's board budget for the month. Only present for viewers allowed to see
   // it, and only once it has been entered.
   masterGoal?: number;
+  // staffGoal and masterGoal are the goals in force: the original budget plus
+  // any logged adjustments. These are the originals as stored, set whenever
+  // the goal was loaded from the database.
+  baseStaffGoal?: number;
+  baseMasterGoal?: number;
   closed: boolean;
   profitabilityStatus?: ProfitabilityStatus;
   officialS1PActual?: number;
   historicalAdjustedActual?: number;
   closeNote?: string;
   closedAt?: string;
+};
+
+export type GoalBasis = "staff" | "master";
+
+export type GoalAdjustmentKind =
+  | "associate_step_up"
+  | "contract_change"
+  | "correction"
+  | "other";
+
+// A logged change to one month's goal after the year's goals were locked.
+export type GoalAdjustment = {
+  id: string;
+  month: string;
+  basis: GoalBasis;
+  // Signed change to that month's goal.
+  amount: number;
+  kind: GoalAdjustmentKind;
+  reason: string;
+  createdAt: string;
 };
 
 export type DriveForNineCampaign = {

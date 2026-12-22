@@ -134,6 +134,7 @@ describe("Setup", () => {
         showMasterGoal
         doctors={doctors}
         doctorDays={doctorDays}
+        lockedYears={[]}
       />,
     );
     const shown = text(html);
@@ -163,6 +164,7 @@ describe("Setup", () => {
           showMasterGoal={false}
           doctors={doctors}
           doctorDays={[]}
+          lockedYears={[]}
         />,
       ),
     );
@@ -185,6 +187,7 @@ describe("Setup", () => {
           showMasterGoal={false}
           doctors={[]}
           doctorDays={[]}
+          lockedYears={[]}
         />,
       ),
     );
@@ -206,12 +209,74 @@ describe("Setup", () => {
           showMasterGoal
           doctors={doctors}
           doctorDays={[]}
+          lockedYears={[]}
         />,
       ),
     );
 
     expect(shown).toContain("Generate from usual weeks");
     expect(shown).toContain("No dates yet");
+  });
+});
+
+describe("Setup with locked goals", () => {
+  const lockedGoals: MonthlyGoal[] = [
+    goals[0],
+    {
+      ...goals[1],
+      // Original 719,000 / 756,000, each lifted by a 77,000 adjustment.
+      staffGoal: 796000,
+      masterGoal: 833000,
+      baseStaffGoal: 719000,
+      baseMasterGoal: 756000,
+    },
+  ];
+
+  it("shows the original budget read-only and the goal in force", () => {
+    const html = renderToStaticMarkup(
+      <SetupClient
+        canEditSetup
+        goals={lockedGoals}
+        initialMonth="2027-01"
+        plans={plans}
+        productionEntries={[]}
+        showMasterGoal
+        doctors={doctors}
+        doctorDays={doctorDays}
+        lockedYears={["2027"]}
+      />,
+    );
+    const shown = text(html);
+
+    // The inputs hold the originals, disabled; the card shows what is in force.
+    expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="719000"/);
+    expect(html).toMatch(/<input[^>]*disabled=""[^>]*value="756000"/);
+    expect(shown).toContain("Staff goal $796,000");
+    expect(shown).toContain(
+      "Original budget, locked. The goal in force is $796,000 after adjustments.",
+    );
+    expect(shown).toContain("In force: $833,000 after adjustments.");
+    // The schedule itself stays editable.
+    expect(html).toContain('aria-label="Alpha, Tue, Jan 5: in"');
+  });
+
+  it("leaves another year's goals editable", () => {
+    const html = renderToStaticMarkup(
+      <SetupClient
+        canEditSetup
+        goals={lockedGoals}
+        initialMonth="2026-12"
+        plans={plans}
+        productionEntries={[]}
+        showMasterGoal={false}
+        doctors={doctors}
+        doctorDays={[]}
+        lockedYears={["2027"]}
+      />,
+    );
+
+    expect(html).not.toMatch(/<input[^>]*disabled=""[^>]*value="1000000"/);
+    expect(html).toMatch(/<input[^>]*value="1000000"/);
   });
 });
 

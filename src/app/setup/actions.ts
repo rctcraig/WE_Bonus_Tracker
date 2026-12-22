@@ -181,6 +181,32 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
     };
   }
 
+  // Once a year's goals are locked, the stored goals are the original budget
+  // and Setup may not change them: changes are logged as adjustments instead.
+  const year = input.month.slice(0, 4);
+  const { data: goalLock, error: goalLockError } = await supabase
+    .from("goal_locks")
+    .select("year")
+    .eq("practice_id", currentProfile.practiceId)
+    .eq("year", Number(year))
+    .maybeSingle();
+
+  if (goalLockError) {
+    return { ok: false, message: goalLockError.message };
+  }
+
+  const goalsLocked = Boolean(goalLock);
+
+  if (
+    goalsLocked &&
+    (!existingGoal || Number(existingGoal.s1p_goal) !== toCents(input.staffGoal))
+  ) {
+    return {
+      ok: false,
+      message: `Goals for ${year} are locked. Record the change as an adjustment on the History page.`,
+    };
+  }
+
   const { data: existingMasterGoal, error: existingMasterGoalError } =
     await supabase
       .from("master_goals")
@@ -202,6 +228,13 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
       : input.masterGoal === null
         ? null
         : toCents(input.masterGoal);
+
+  if (goalsLocked && masterGoalAfter !== masterGoalBefore) {
+    return {
+      ok: false,
+      message: `Goals for ${year} are locked. Record the change as an adjustment on the History page.`,
+    };
+  }
 
   // Capture the pre-save plan so the audit event can show what changed; the
   // staff goal drives the bonus, so its history matters.
