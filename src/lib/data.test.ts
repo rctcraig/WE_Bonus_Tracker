@@ -39,6 +39,44 @@ describe("getActiveMonth", () => {
     expect(getActiveMonth(goals)).toBe("2026-08");
   });
 
+  it("uses the most recent open month when the new year is not set up yet", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-05T18:00:00Z"));
+
+    // Several months can sit open while they wait on official numbers.
+    const goals = [
+      goal("2026-08", { closed: true }),
+      goal("2026-09"),
+      goal("2026-10"),
+      goal("2026-11"),
+      goal("2026-12"),
+    ];
+
+    expect(getActiveMonth(goals)).toBe("2026-12");
+  });
+
+  it("moves to January once it is set up, even with last year still open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-01-05T18:00:00Z"));
+
+    const goals = [goal("2026-11"), goal("2026-12"), goal("2027-01")];
+
+    expect(getActiveMonth(goals)).toBe("2027-01");
+  });
+
+  it("prefers a started open month over a future one", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2027-02-10T18:00:00Z"));
+
+    const goals = [
+      goal("2027-01"),
+      goal("2027-02", { closed: true }),
+      goal("2027-03"),
+    ];
+
+    expect(getActiveMonth(goals)).toBe("2027-01");
+  });
+
   it("falls back to the last goal month when every month is closed", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2027-02-10T18:00:00Z"));
