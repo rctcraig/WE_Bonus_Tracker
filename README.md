@@ -116,6 +116,32 @@ roles, and row level security on `master_goals` blocks them at the database.
 Existing databases need `supabase/migrations/0002_master_goals.sql` applied
 before this version is deployed.
 
+## Doctor Attendance
+
+Months can be planned doctor by doctor instead of by headcount:
+
+1. **Admin > Doctors** holds the roster: each doctor's usual week, first and
+   last day, and contracted days per year.
+2. **Setup** fills a new month from the usual weeks; tick or untick doctors per
+   day for time off and rotations. A month already planned by headcount keeps
+   working and can be switched with "Plan this month by doctor".
+3. **Entry** shows each day's scheduled doctors already ticked. Saving a new
+   day's production confirms who worked; earlier unconfirmed days need an
+   explicit Confirm.
+4. **History** will not close such a month until every day with production has
+   its doctors confirmed, so days worked per doctor are exact at year end.
+
+Each scheduled day still stores one doctor count (`schedule_days.doctors`),
+which every forecast reads. Database triggers recalculate it from the
+`doctor_days` rows (worked if confirmed, otherwise scheduled) on every write.
+
+Per-doctor rows and contracted days are read only for admins and office
+managers; row level security also lets a doctor read their own rows once a
+login is linked through `doctors.user_id`.
+
+Existing databases need `supabase/migrations/0003_doctor_attendance.sql`
+applied before this version is deployed.
+
 ## CSV Exports
 
 The History page offers `Monthly CSV` (goals, actuals, official S1P numbers)

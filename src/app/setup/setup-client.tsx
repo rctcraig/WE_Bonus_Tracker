@@ -7,16 +7,28 @@ import {
   Plus,
   Save,
   Trash2,
+  UserCheck,
   UserMinus,
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { saveMonthSetup } from "@/app/setup/actions";
+import { DoctorChips } from "@/components/doctor-chips";
 import { MetricCard } from "@/components/metric-card";
 import { StatusBadge } from "@/components/status-badge";
+import {
+  attendanceForDate,
+  doctorsForDate,
+  scheduledForDate,
+  sumFractions,
+  usualScheduleForDate,
+  type DoctorFractions,
+} from "@/lib/doctor-days";
 import { adjustedProduction, fullDate, money } from "@/lib/format";
 import type {
   DayType,
+  Doctor,
+  DoctorDay,
   MonthPlan,
   MonthlyGoal,
   ProductionEntry,
@@ -29,6 +41,11 @@ type DraftScheduleDay = {
   doctors: number;
   originalDoctors: number;
   changeReason: string;
+  // Who is in that day, when the month is planned doctor by doctor.
+  doctorSchedule: DoctorFractions;
+  // Attendance was confirmed at entry: the chips show who actually worked and
+  // are corrected on the Entry page, not here.
+  confirmed: boolean;
 };
 
 type SetupDraft = {
@@ -51,6 +68,10 @@ type SetupClientProps = {
   // True only for roles allowed to see S1P's board budget. For everyone else
   // the server never sends master goals, so there is nothing to show.
   showMasterGoal: boolean;
+  // The roster and the selected month's per-doctor days. Both are empty for
+  // viewers who may not see per-doctor schedules.
+  doctors: Doctor[];
+  doctorDays: DoctorDay[];
 };
 
 type AverageRecommendation = {
@@ -77,7 +98,12 @@ function nextMonthAfter(month: string) {
     : `${year}-${String(monthNumber + 1).padStart(2, "0")}`;
 }
 
-function newRow(date: string, dayType: DayType, doctors: number) {
+function newRow(
+  date: string,
+  dayType: DayType,
+  doctors: number,
+  doctorSchedule: DoctorFractions = {},
+) {
   return {
     id: crypto.randomUUID(),
     date,
@@ -85,6 +111,8 @@ function newRow(date: string, dayType: DayType, doctors: number) {
     doctors,
     originalDoctors: doctors,
     changeReason: "",
+    doctorSchedule,
+    confirmed: false,
   } satisfies DraftScheduleDay;
 }
 
@@ -93,6 +121,8 @@ function draftForMonth(
   goals: MonthlyGoal[],
   plans: MonthPlan[],
   recommendation: AverageRecommendation,
+  doctors: Doctor[],
+  doctorDays: DoctorDay[],
 ): SetupDraft {
   const goal = goals.find((item) => item.month === month);
   const plan = plans.find((item) => item.month === month);
@@ -126,6 +156,12 @@ function draftForMonth(
         doctors: day.doctors,
         originalDoctors: day.originalDoctors ?? day.doctors,
         changeReason: day.changeReason ?? "",
+        doctorSchedule: !plan.tracksDoctors
+          ? {}
+          : day.attendanceConfirmed
+            ? attendanceForDate(doctors, doctorDays, day.date)
+            : scheduledForDate(doctors, doctorDays, day.date),
+        confirmed: plan.tracksDoctors && Boolean(day.attendanceConfirmed),
       })) ?? [],
   };
 }
@@ -179,6 +215,9 @@ function generateWeekdaysForMonth(
   month: string,
   mthDoctors: number,
   fridayDoctors: number,
+  // When given, each day is filled from the doctors' usual week instead of the
+  // two headcounts.
+  doctors?: Doctor[],
 ) {
   const [year, monthNumber] = month.split("-").map(Number);
   const date = new Date(year, monthNumber - 1, 1, 12);
@@ -189,13 +228,20 @@ function generateWeekdaysForMonth(
 
     if (day >= 1 && day <= 5) {
       const dayType: DayType = day === 5 ? "friday" : "mth";
-      rows.push(
-        newRow(
-          date.toISOString().slice(0, 10),
-          dayType,
-          dayType === "friday" ? fridayDoctors : mthDoctors,
-        ),
-      );
+      const isoDate = date.toISOString().slice(0, 10);
+
+      if (doctors) {
+        const schedule = usualScheduleForDate(doctors, isoDate);
+        rows.push(newRow(isoDate, dayType, sumFractions(schedule), schedule));
+      } else {
+        rows.push(
+          newRow(
+            isoDate,
+            dayType,
+            dayType === "friday" ? fridayDoctors : mthDoctors,
+          ),
+        );
+      }
     }
 
     date.setDate(date.getDate() + 1);
@@ -211,6 +257,8 @@ export function SetupClient({
   plans,
   productionEntries,
   showMasterGoal,
+  doctors,
+  doctorDays,
 }: SetupClientProps) {
   const router = useRouter();
   const initialRecommendation = averageRecommendationForMonth(
@@ -219,7 +267,21 @@ export function SetupClient({
     productionEntries,
   );
   const [draft, setDraft] = useState(() =>
-    draftForMonth(initialMonth, goals, plans, initialRecommendation),
+    draftForMonth(
+      initialMonth,
+      goals,
+      plans,
+      initialRecommendation,
+      doctors,
+      doctorDays,
+    ),
+  );
+  const savedPlan = plans.find((plan) => plan.month === initialMonth);
+  // Doctor-by-doctor planning: on for a month already saved that way, and the
+  // default for a brand-new month once there is a roster. A month planned by
+  // headcount stays that way until switched.
+  const [byDoctor, setByDoctor] = useState(
+    () => doctors.length > 0 && (savedPlan?.tracksDoctors ?? true),
   );
   const [defaultMthDoctors, setDefaultMthDoctors] = useState(6);
   const [defaultFridayDoctors, setDefaultFridayDoctors] = useState(3);
@@ -276,16 +338,33 @@ export function SetupClient({
   );
   const dateCountMatches = sortedDays.length === draft.plannedWorkdayCount;
 
+  // Each month loads its own per-doctor days from the server, so switching
+  // months is a navigation; the page remounts this component for the new month.
   function selectMonth(month: string) {
-    setStatus(null);
-    setDraft(
-      draftForMonth(
-        month,
-        goals,
-        plans,
-        averageRecommendationForMonth(month, plans, productionEntries),
+    router.push(`/setup?month=${month}`);
+  }
+
+  function setDoctorSchedule(id: string, schedule: DoctorFractions) {
+    setDraft((current) => ({
+      ...current,
+      scheduleDays: current.scheduleDays.map((day) =>
+        day.id === id
+          ? { ...day, doctorSchedule: schedule, doctors: sumFractions(schedule) }
+          : day,
       ),
-    );
+    }));
+  }
+
+  function switchToDoctors() {
+    setByDoctor(true);
+    setDraft((current) => ({
+      ...current,
+      scheduleDays: current.scheduleDays.map((day) => {
+        const schedule = usualScheduleForDate(doctors, day.date);
+
+        return { ...day, doctorSchedule: schedule, doctors: sumFractions(schedule) };
+      }),
+    }));
   }
 
   function applyCalculatedAverage(field: "avgMthDoctorDay" | "avgFridayDoctorDay") {
@@ -335,6 +414,19 @@ export function SetupClient({
           return { ...day, [field]: Number(value) };
         }
 
+        if (field === "date" && byDoctor) {
+          // A different date means a different weekday and possibly different
+          // doctors on the roster, so start again from the usual week.
+          const schedule = usualScheduleForDate(doctors, value);
+
+          return {
+            ...day,
+            date: value,
+            doctorSchedule: schedule,
+            doctors: sumFractions(schedule),
+          };
+        }
+
         return { ...day, [field]: value };
       }),
     }));
@@ -345,7 +437,14 @@ export function SetupClient({
       ...current,
       scheduleDays: [
         ...current.scheduleDays,
-        newRow(`${current.month}-01`, "mth", defaultMthDoctors),
+        byDoctor
+          ? newRow(
+              `${current.month}-01`,
+              "mth",
+              sumFractions(usualScheduleForDate(doctors, `${current.month}-01`)),
+              usualScheduleForDate(doctors, `${current.month}-01`),
+            )
+          : newRow(`${current.month}-01`, "mth", defaultMthDoctors),
       ],
     }));
   }
@@ -365,11 +464,20 @@ export function SetupClient({
       return;
     }
 
-    const rows = generateWeekdaysForMonth(
+    const generated = generateWeekdaysForMonth(
       draft.month,
       defaultMthDoctors,
       defaultFridayDoctors,
+      byDoctor ? doctors : undefined,
     );
+    // Days whose attendance is already confirmed are history; keep them as
+    // they are and only rebuild the rest.
+    const confirmedDays = draft.scheduleDays.filter((day) => day.confirmed);
+    const confirmedDates = new Set(confirmedDays.map((day) => day.date));
+    const rows = [
+      ...confirmedDays,
+      ...generated.filter((day) => !confirmedDates.has(day.date)),
+    ];
     setDraft((current) => ({
       ...current,
       plannedWorkdayCount: rows.length,
@@ -389,12 +497,14 @@ export function SetupClient({
         avgMthDoctorDay: draft.avgMthDoctorDay,
         avgFridayDoctorDay: draft.avgFridayDoctorDay,
         plannedWorkdayCount: draft.plannedWorkdayCount,
+        tracksDoctors: byDoctor ? true : undefined,
         scheduleDays: sortedDays.map((day) => ({
           date: day.date,
           dayType: day.dayType,
           doctors: day.doctors,
           originalDoctors: day.originalDoctors,
           changeReason: day.changeReason,
+          doctorSchedule: byDoctor ? day.doctorSchedule : undefined,
         })),
       });
 
@@ -429,9 +539,10 @@ export function SetupClient({
             Monthly schedule plan
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted">
-            Select a future month to build it in advance. For a last-minute
-            call-out, edit the current doctor count for that date and add the
-            reason.
+            Select a future month to build it in advance.{" "}
+            {byDoctor
+              ? "Tick the doctors in for each day; who actually worked is confirmed when production is entered."
+              : "For a last-minute call-out, edit the current doctor count for that date and add the reason."}
           </p>
         </div>
 
@@ -658,6 +769,25 @@ export function SetupClient({
 
         <div className="rounded-lg border border-line bg-panel p-5 shadow-sm">
           <h2 className="text-lg font-semibold text-ink">Quick build</h2>
+          {byDoctor ? (
+            <>
+              <p className="mt-1 text-sm text-muted">
+                Generate Mon-Fri rows from each doctor&apos;s usual week, then
+                remove holidays and tick or untick doctors for time off and
+                Friday rotations. Usual weeks are set on the Admin page.
+              </p>
+              <button
+                type="button"
+                disabled={!canEditSelectedMonth}
+                onClick={generateWeekdays}
+                className="mt-5 flex h-11 items-center justify-center gap-2 rounded-lg border border-line bg-panel px-4 text-sm font-semibold text-ink shadow-sm transition hover:bg-background disabled:cursor-not-allowed disabled:opacity-60"
+              >
+                <CalendarPlus className="h-4 w-4" aria-hidden="true" />
+                Generate from usual weeks
+              </button>
+            </>
+          ) : (
+            <>
           <p className="mt-1 text-sm text-muted">
             Generate Mon-Fri rows, then remove holidays and adjust doctor counts.
           </p>
@@ -700,6 +830,24 @@ export function SetupClient({
               </button>
             </div>
           </div>
+              {doctors.length > 0 && canEditSelectedMonth ? (
+                <div className="mt-5 border-t border-line pt-4">
+                  <p className="text-sm text-muted">
+                    This month is planned by headcount. Switch to plan it
+                    doctor by doctor and confirm who worked at entry.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={switchToDoctors}
+                    className="mt-3 flex h-10 items-center justify-center gap-2 rounded-lg border border-line bg-panel px-3 text-sm font-semibold text-ink shadow-sm transition hover:bg-background"
+                  >
+                    <UserCheck className="h-4 w-4" aria-hidden="true" />
+                    Plan this month by doctor
+                  </button>
+                </div>
+              ) : null}
+            </>
+          )}
         </div>
       </section>
 
@@ -708,7 +856,9 @@ export function SetupClient({
           <div>
             <h2 className="text-lg font-semibold text-ink">Date grid</h2>
             <p className="text-sm text-muted">
-              Original and current doctor counts are both retained.
+              {byDoctor
+                ? "Original is the first plan for the day; the doctor count follows the chips."
+                : "Original and current doctor counts are both retained."}
             </p>
           </div>
           {canEditSelectedMonth ? (
@@ -723,7 +873,11 @@ export function SetupClient({
           ) : null}
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[1040px] border-collapse text-sm">
+          <table
+            className={`w-full border-collapse text-sm ${
+              byDoctor ? "min-w-[1240px]" : "min-w-[1040px]"
+            }`}
+          >
             <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
               <tr>
                 <th className="px-5 py-3 font-semibold">Date</th>
@@ -731,7 +885,13 @@ export function SetupClient({
                 <th className="px-5 py-3 text-right font-semibold">
                   Original
                 </th>
-                <th className="px-5 py-3 text-right font-semibold">Current</th>
+                <th
+                  className={`px-5 py-3 font-semibold ${
+                    byDoctor ? "" : "text-right"
+                  }`}
+                >
+                  {byDoctor ? "Doctors in" : "Current"}
+                </th>
                 <th className="px-5 py-3 text-right font-semibold">
                   Expected
                 </th>
@@ -753,7 +913,7 @@ export function SetupClient({
                       <input
                         type="date"
                         value={day.date}
-                        disabled={!canEditSelectedMonth}
+                        disabled={!canEditSelectedMonth || day.confirmed}
                         onChange={(event) =>
                           updateDay(day.id, "date", event.target.value)
                         }
@@ -792,18 +952,41 @@ export function SetupClient({
                         className="h-10 w-24 rounded-lg border border-line bg-white px-3 text-right font-mono text-ink disabled:bg-background disabled:text-muted"
                       />
                     </td>
-                    <td className="px-5 py-3 text-right">
-                      <input
-                        type="number"
-                        min="0"
-                        value={day.doctors}
-                        disabled={!canEditSelectedMonth}
-                        onChange={(event) =>
-                          updateDay(day.id, "doctors", event.target.value)
-                        }
-                        className="h-10 w-24 rounded-lg border border-line bg-white px-3 text-right font-mono font-semibold text-ink disabled:bg-background disabled:text-muted"
-                      />
-                    </td>
+                    {byDoctor ? (
+                      <td className="px-5 py-3">
+                        <DoctorChips
+                          doctors={doctorsForDate(doctors, doctorDays, day.date)}
+                          value={day.doctorSchedule}
+                          dayLabel={fullDate(day.date)}
+                          disabled={!canEditSelectedMonth || day.confirmed}
+                          onChange={(schedule) =>
+                            setDoctorSchedule(day.id, schedule)
+                          }
+                        />
+                        <p className="mt-1 text-xs text-muted">
+                          <span className="font-mono font-semibold text-ink">
+                            {day.doctors}
+                          </span>{" "}
+                          {day.doctors === 1 ? "doctor" : "doctors"}
+                          {day.confirmed
+                            ? " worked · confirmed at entry"
+                            : " scheduled"}
+                        </p>
+                      </td>
+                    ) : (
+                      <td className="px-5 py-3 text-right">
+                        <input
+                          type="number"
+                          min="0"
+                          value={day.doctors}
+                          disabled={!canEditSelectedMonth}
+                          onChange={(event) =>
+                            updateDay(day.id, "doctors", event.target.value)
+                          }
+                          className="h-10 w-24 rounded-lg border border-line bg-white px-3 text-right font-mono font-semibold text-ink disabled:bg-background disabled:text-muted"
+                        />
+                      </td>
+                    )}
                     <td className="px-5 py-3 text-right font-mono text-ink">
                       {money(day.doctors * average)}
                     </td>

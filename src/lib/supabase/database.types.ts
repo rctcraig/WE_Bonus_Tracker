@@ -114,6 +114,7 @@ export type Database = {
           avg_mth_doctor_day: number;
           avg_friday_doctor_day: number;
           planned_workday_count: number;
+          tracks_doctors: boolean;
           setup_locked_at: string | null;
           created_at: string;
           updated_at: string;
@@ -125,6 +126,7 @@ export type Database = {
           avg_mth_doctor_day?: number;
           avg_friday_doctor_day?: number;
           planned_workday_count: number;
+          tracks_doctors?: boolean;
           setup_locked_at?: string | null;
           created_at?: string;
           updated_at?: string;
@@ -141,6 +143,8 @@ export type Database = {
           doctors: number;
           original_doctors: number;
           change_reason: string | null;
+          attendance_confirmed_at: string | null;
+          attendance_confirmed_by: string | null;
           created_at: string;
           updated_at: string;
         };
@@ -152,10 +156,94 @@ export type Database = {
           doctors: number;
           original_doctors: number;
           change_reason?: string | null;
+          attendance_confirmed_at?: string | null;
+          attendance_confirmed_by?: string | null;
           created_at?: string;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["schedule_days"]["Insert"]>;
+        Relationships: [];
+      };
+      doctors: {
+        Row: {
+          id: string;
+          practice_id: string;
+          full_name: string;
+          short_name: string;
+          sort_order: number;
+          first_day: string | null;
+          last_day: string | null;
+          usual_mon: number;
+          usual_tue: number;
+          usual_wed: number;
+          usual_thu: number;
+          usual_fri: number;
+          user_id: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          practice_id: string;
+          full_name: string;
+          short_name: string;
+          sort_order?: number;
+          first_day?: string | null;
+          last_day?: string | null;
+          usual_mon?: number;
+          usual_tue?: number;
+          usual_wed?: number;
+          usual_thu?: number;
+          usual_fri?: number;
+          user_id?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["doctors"]["Insert"]>;
+        Relationships: [];
+      };
+      doctor_contracts: {
+        Row: {
+          doctor_id: string;
+          year: number;
+          contracted_days: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          doctor_id: string;
+          year: number;
+          contracted_days: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["doctor_contracts"]["Insert"]
+        >;
+        Relationships: [];
+      };
+      doctor_days: {
+        Row: {
+          id: string;
+          practice_id: string;
+          doctor_id: string;
+          work_date: string;
+          scheduled: number;
+          worked: number | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          practice_id: string;
+          doctor_id: string;
+          work_date: string;
+          scheduled?: number;
+          worked?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["doctor_days"]["Insert"]>;
         Relationships: [];
       };
       production_entries: {

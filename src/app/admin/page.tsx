@@ -1,10 +1,18 @@
-import { MailPlus, ScrollText, ShieldCheck, Users } from "lucide-react";
+import {
+  MailPlus,
+  ScrollText,
+  ShieldCheck,
+  Stethoscope,
+  Users,
+} from "lucide-react";
 import { redirect } from "next/navigation";
+import { DoctorRoster } from "@/app/admin/doctor-roster";
 import { InviteForm } from "@/app/admin/invite-form";
 import { SendSetupLinkButton } from "@/app/admin/send-setup-link-button";
 import { MetricCard } from "@/components/metric-card";
 import { StatusBadge } from "@/components/status-badge";
 import { requireCurrentProfile } from "@/lib/auth";
+import { getDoctorRoster } from "@/lib/doctors";
 import { assignableRolesFor, canInvite, roleLabels } from "@/lib/roles";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Role } from "@/lib/types";
@@ -42,6 +50,10 @@ const auditEventLabels: Record<string, string> = {
   month_setup_created: "Month setup created",
   month_setup_saved: "Month setup saved",
   production_entries_saved: "Production saved",
+  attendance_confirmed: "Doctor attendance confirmed",
+  doctor_added: "Doctor added",
+  doctor_saved: "Doctor saved",
+  doctor_removed: "Doctor removed",
   production_entry_deleted: "Production deleted",
   profitability_status_set: "Profitability set",
   drive_for_nine_created: "Drive for Nine created",
@@ -59,9 +71,14 @@ function auditEventDetail(event: AuditEventRow) {
   if (payload && !Array.isArray(payload)) {
     if (typeof payload.month === "string") {
       parts.push(payload.month);
+    } else if (typeof payload.doctor === "string") {
+      parts.push(payload.doctor);
     } else if (typeof payload.work_date === "string") {
       parts.push(payload.work_date);
-    } else if (event.table_name === "production_entries") {
+    } else if (
+      event.table_name === "production_entries" ||
+      event.table_name === "doctor_days"
+    ) {
       const dates = Object.keys(payload);
 
       if (dates.length === 1) {
@@ -113,6 +130,15 @@ export default async function AdminPage() {
     .order("created_at", { ascending: false })
     .limit(50);
   const auditEvents = (auditData ?? []) as AuditEventRow[];
+  // This page is already limited to admins and office managers, the roles
+  // allowed to see per-doctor schedules and contracted days.
+  const doctors = await getDoctorRoster(currentProfile.practiceId);
+  const practiceYear = Number(
+    new Intl.DateTimeFormat("en-US", {
+      timeZone: "America/Chicago",
+      year: "numeric",
+    }).format(new Date()),
+  );
 
   const profiles = (data ?? []) as ProfileRow[];
   const nameByUserId = new Map(
@@ -198,6 +224,27 @@ export default async function AdminPage() {
             </div>
           )}
         </div>
+      </section>
+
+      <section className="rounded-lg border border-line bg-panel p-5 shadow-sm">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <h2 className="text-lg font-semibold text-ink">Doctors</h2>
+            <p className="mt-1 max-w-2xl text-sm text-muted">
+              The roster behind doctor-by-doctor planning in Setup and the
+              attendance check-off at production entry. Contracted days and
+              each doctor&apos;s days are visible to admins and office managers
+              only.
+            </p>
+          </div>
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-background text-muted">
+            <Stethoscope className="h-5 w-5" aria-hidden="true" />
+          </div>
+        </div>
+        <DoctorRoster
+          doctors={doctors}
+          years={[practiceYear, practiceYear + 1]}
+        />
       </section>
 
       <section className="rounded-lg border border-line bg-panel shadow-sm">

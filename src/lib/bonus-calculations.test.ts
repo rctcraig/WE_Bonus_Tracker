@@ -85,6 +85,7 @@ describe("summarizeMonth", () => {
   it("freezes the forecast at actual for a closed month", () => {
     const plan: MonthPlan = {
       month: "2026-05",
+      tracksDoctors: false,
       plannedWorkdayCount: 2,
       plannedProductionDates: ["2026-05-04", "2026-05-05"],
       avgMthDoctorDay: 20000,
@@ -136,6 +137,7 @@ describe("summarizeMonth", () => {
   it("does not double-count an open month that has a historical total and a plan", () => {
     const plan: MonthPlan = {
       month: "2026-05",
+      tracksDoctors: false,
       plannedWorkdayCount: 2,
       plannedProductionDates: ["2026-05-04", "2026-05-05"],
       avgMthDoctorDay: 20000,
