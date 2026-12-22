@@ -116,6 +116,37 @@ roles, and row level security on `master_goals` blocks them at the database.
 Existing databases need `supabase/migrations/0002_master_goals.sql` applied
 before this version is deployed.
 
+## My Numbers
+
+A doctor can keep their own production figures privately, next to the group's.
+
+- **Switching it on.** In Admin > Doctors, link the doctor to their login and
+  tick "My numbers". It works for any role, so an admin who is also a doctor
+  can link their own login. A "My numbers" page then appears in their menu.
+- **What they enter.** A figure per day, a month total from their scorecard
+  (which then takes the place of that month's daily figures), and annual
+  personal goals on each budget's basis.
+- **What they see.** Their production, per day worked against the group's per
+  doctor-day, their share of group production, days against contract, and
+  progress against their goals.
+
+Privacy is enforced by the database, not by the screens:
+
+- The figures live in `private_daily_production`, `private_monthly_production`
+  and `private_goals`, keyed by the login that entered them. Relinking a roster
+  record to another login cannot hand them over.
+- Row level security returns a user only their own rows, and only while My
+  numbers is switched on for them.
+- The service-role key is revoked from these tables, so server code can reach
+  them only through the signed-in user's session (`src/lib/private-numbers.ts`
+  and `src/app/my-numbers/actions.ts`). Nothing writes them to the audit log,
+  exports or notifications.
+- The remaining limit: the database owner can read the tables from the
+  Supabase SQL console. The page tells doctors this.
+
+Existing databases need `supabase/migrations/0005_private_numbers.sql` applied
+before this version is deployed.
+
 ## Days and Productivity
 
 Insights explains the gap to each budget as two effects that add up exactly:

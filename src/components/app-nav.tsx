@@ -10,6 +10,7 @@ import {
   LogOut,
   Settings,
   UserCircle,
+  UserRound,
 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -32,18 +33,37 @@ const links = [
   { href: "/admin", label: "Admin", icon: Settings, showFor: canInvite },
 ];
 
-type AppNavProps = {
-  role?: Role | null;
+const myNumbersLink = {
+  href: "/my-numbers",
+  label: "My numbers",
+  icon: UserRound,
 };
 
-export function AppNav({ role }: AppNavProps) {
+type AppNavProps = {
+  role?: Role | null;
+  // True only for a login linked to a doctor with personal tracking on.
+  showMyNumbers?: boolean;
+};
+
+export function AppNav({ role, showMyNumbers = false }: AppNavProps) {
   const pathname = usePathname();
   const router = useRouter();
   const isAuthPath =
     pathname.startsWith("/login") || pathname.startsWith("/auth");
-  const visibleLinks = links.filter(
+  const roleLinks = links.filter(
     (link) => !link.showFor || (role ? link.showFor(role) : false),
   );
+  // Sits just before Admin, or last for roles without Admin.
+  const adminIndex = roleLinks.findIndex((link) => link.href === "/admin");
+  const visibleLinks = !showMyNumbers
+    ? roleLinks
+    : adminIndex === -1
+      ? [...roleLinks, myNumbersLink]
+      : [
+          ...roleLinks.slice(0, adminIndex),
+          myNumbersLink,
+          ...roleLinks.slice(adminIndex),
+        ];
 
   async function handleSignOut() {
     await getSupabaseBrowserClient().auth.signOut();

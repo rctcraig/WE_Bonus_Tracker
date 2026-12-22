@@ -23,6 +23,8 @@ type DoctorRow = {
   usual_wed: string | number;
   usual_thu: string | number;
   usual_fri: string | number;
+  user_id: string | null;
+  personal_tracking_enabled: boolean;
 };
 
 type DoctorContractRow = {
@@ -43,7 +45,7 @@ export async function getDoctorRoster(practiceId: string): Promise<Doctor[]> {
   const { data: doctorRows, error: doctorError } = await supabase
     .from("doctors")
     .select(
-      "id,full_name,short_name,sort_order,first_day,last_day,usual_mon,usual_tue,usual_wed,usual_thu,usual_fri",
+      "id,full_name,short_name,sort_order,first_day,last_day,usual_mon,usual_tue,usual_wed,usual_thu,usual_fri,user_id,personal_tracking_enabled",
     )
     .eq("practice_id", practiceId)
     .order("sort_order", { ascending: true })
@@ -94,6 +96,8 @@ export async function getDoctorRoster(practiceId: string): Promise<Doctor[]> {
       toDoctorFraction(doctor.usual_fri),
     ],
     contractedDays: contractsByDoctor.get(doctor.id) ?? {},
+    linkedUserId: doctor.user_id ?? undefined,
+    personalTrackingEnabled: doctor.personal_tracking_enabled,
   }));
 }
 
@@ -153,4 +157,28 @@ export async function getDoctorDaysForYear(
   );
 
   return rows.map(toDoctorDay);
+}
+
+// One doctor's days for a year. Pass only the signed-in user's own doctor id
+// (see getMyDoctor) when calling this for a doctor's personal view.
+export async function getDoctorDaysForDoctor(
+  practiceId: string,
+  doctorId: string,
+  year: string,
+): Promise<DoctorDay[]> {
+  const supabase = getSupabaseAdminClient();
+  const { data, error } = await supabase
+    .from("doctor_days")
+    .select("doctor_id,work_date,scheduled,worked")
+    .eq("practice_id", practiceId)
+    .eq("doctor_id", doctorId)
+    .gte("work_date", `${year}-01-01`)
+    .lte("work_date", `${year}-12-31`)
+    .order("work_date", { ascending: true });
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return ((data ?? []) as DoctorDayRow[]).map(toDoctorDay);
 }
