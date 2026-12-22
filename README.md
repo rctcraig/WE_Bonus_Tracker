@@ -100,10 +100,27 @@ normally and the Account page explains that notifications are not configured.
 Recipients are practice users with `notifications_enabled` on their profile;
 staff are excluded unless `notification_settings.notify_staff` is true.
 
+## Two Goals
+
+From 2027 each month carries two goals:
+
+- **Staff goal** (`monthly_goals.s1p_goal`): the goal the staff bonus, quarter
+  tiers and Drive for Nine are measured against.
+- **Master goal** (`master_goals.amount`): S1P's board budget. Tracked beside
+  the staff goal on Insights and on the dashboard; never used for the bonus.
+
+Admins and office managers enter both in Setup. The master goal is visible to
+admins, office managers and doctors only: the server leaves it out for other
+roles, and row level security on `master_goals` blocks them at the database.
+
+Existing databases need `supabase/migrations/0002_master_goals.sql` applied
+before this version is deployed.
+
 ## CSV Exports
 
 The History page offers `Monthly CSV` (goals, actuals, official S1P numbers)
-and `Daily entries CSV` (per-day production) downloads for reconciliation.
+and `Daily entries CSV` (per-day production) downloads for reconciliation. The
+monthly file adds master goal columns for roles allowed to see them.
 
 ## Verification
 

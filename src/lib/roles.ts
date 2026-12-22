@@ -28,6 +28,12 @@ export function canViewInsights(role: Role) {
   return role === "admin" || role === "manager" || role === "doctor";
 }
 
+// The master goal is S1P's board budget, tracked beside the staff goal. Staff
+// see one scoreboard (the staff goal); mirrors can_view_master_goals() in SQL.
+export function canViewMasterGoal(role: Role) {
+  return role === "admin" || role === "manager" || role === "doctor";
+}
+
 export function assignableRolesFor(role: Role): Role[] {
   if (role === "admin") {
     return ["manager", "doctor", "leadership", "staff"];

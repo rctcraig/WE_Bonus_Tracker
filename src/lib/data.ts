@@ -29,6 +29,11 @@ type MonthlyGoalRow = {
   closed_at: string | null;
 };
 
+type MasterGoalRow = {
+  month: string;
+  amount: string | number;
+};
+
 type MonthPlanRow = {
   id: string;
   month: string;
@@ -184,7 +189,16 @@ export function getActiveMonth(goals: MonthlyGoal[]) {
   );
 }
 
-export async function getPracticeData(): Promise<PracticeData> {
+export type PracticeDataOptions = {
+  // The master goal (S1P's board budget) is hidden from staff. It is only read
+  // when the caller has checked canViewMasterGoal for the signed-in user, so a
+  // page that forgets to ask can never hand it to the browser.
+  includeMasterGoals?: boolean;
+};
+
+export async function getPracticeData({
+  includeMasterGoals = false,
+}: PracticeDataOptions = {}): Promise<PracticeData> {
   const supabase = getSupabaseAdminClient();
   const { data: practice, error: practiceError } = await supabase
     .from("practices")
@@ -198,37 +212,49 @@ export async function getPracticeData(): Promise<PracticeData> {
 
   // These reference tables are small (a handful of rows per year), so a single
   // request each is safe.
-  const [monthlyGoalsResult, monthPlansResult, bonusTiersResult, driveForNineResult] =
-    await Promise.all([
-      supabase
-        .from("monthly_goals")
-        .select(
-          "month,s1p_goal,historical_adjusted_actual,official_s1p_actual,closed,profitability_status,close_note,closed_at",
-        )
-        .eq("practice_id", practice.id)
-        .order("month", { ascending: true }),
-      supabase
-        .from("month_plans")
-        .select("id,month,avg_mth_doctor_day,avg_friday_doctor_day,planned_workday_count")
-        .eq("practice_id", practice.id)
-        .order("month", { ascending: true }),
-      supabase
-        .from("bonus_tiers")
-        .select("threshold_pct,amount")
-        .eq("practice_id", practice.id)
-        .order("threshold_pct", { ascending: true }),
-      supabase
-        .from("drive_for_nine_campaigns")
-        .select("month,active,qualification_pct,result")
-        .eq("practice_id", practice.id)
-        .order("month", { ascending: true }),
-    ]);
+  const [
+    monthlyGoalsResult,
+    monthPlansResult,
+    bonusTiersResult,
+    driveForNineResult,
+    masterGoalsResult,
+  ] = await Promise.all([
+    supabase
+      .from("monthly_goals")
+      .select(
+        "month,s1p_goal,historical_adjusted_actual,official_s1p_actual,closed,profitability_status,close_note,closed_at",
+      )
+      .eq("practice_id", practice.id)
+      .order("month", { ascending: true }),
+    supabase
+      .from("month_plans")
+      .select("id,month,avg_mth_doctor_day,avg_friday_doctor_day,planned_workday_count")
+      .eq("practice_id", practice.id)
+      .order("month", { ascending: true }),
+    supabase
+      .from("bonus_tiers")
+      .select("threshold_pct,amount")
+      .eq("practice_id", practice.id)
+      .order("threshold_pct", { ascending: true }),
+    supabase
+      .from("drive_for_nine_campaigns")
+      .select("month,active,qualification_pct,result")
+      .eq("practice_id", practice.id)
+      .order("month", { ascending: true }),
+    includeMasterGoals
+      ? supabase
+          .from("master_goals")
+          .select("month,amount")
+          .eq("practice_id", practice.id)
+      : Promise.resolve({ data: [] as MasterGoalRow[], error: null }),
+  ]);
 
   for (const result of [
     monthlyGoalsResult,
     monthPlansResult,
     bonusTiersResult,
     driveForNineResult,
+    masterGoalsResult,
   ]) {
     if (result.error) {
       throw new Error(result.error.message);
@@ -270,11 +296,18 @@ export async function getPracticeData(): Promise<PracticeData> {
       : Promise.resolve<ScheduleDayRow[]>([]),
   ]);
 
+  const masterGoalByMonth = new Map(
+    ((masterGoalsResult.data ?? []) as MasterGoalRow[]).map((row) => [
+      monthId(row.month),
+      Number(row.amount),
+    ]),
+  );
   const monthlyGoals = ((monthlyGoalsResult.data ?? []) as MonthlyGoalRow[]).map(
-    (goal) => ({
+    (goal): MonthlyGoal => ({
       month: monthId(goal.month),
       label: monthLabel(monthId(goal.month)),
-      s1pGoal: Number(goal.s1p_goal),
+      staffGoal: Number(goal.s1p_goal),
+      masterGoal: masterGoalByMonth.get(monthId(goal.month)),
       closed: goal.closed,
       officialS1PActual: toNumber(goal.official_s1p_actual),
       historicalAdjustedActual: toNumber(goal.historical_adjusted_actual),

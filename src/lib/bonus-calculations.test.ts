@@ -25,7 +25,7 @@ function goal(overrides: Partial<MonthlyGoal> = {}): MonthlyGoal {
   return {
     month: "2026-05",
     label: "May",
-    s1pGoal: 100000,
+    staffGoal: 100000,
     closed: false,
     ...overrides,
   };
@@ -108,7 +108,7 @@ describe("summarizeMonth", () => {
     // 947,129 historical total, which would land a full tier higher).
     const result = summarizeMonth(
       goal({
-        s1pGoal: 862853.09,
+        staffGoal: 862853.09,
         closed: true,
         officialS1PActual: 936157.98,
         historicalAdjustedActual: 947129,
@@ -161,7 +161,7 @@ describe("summarizeMonth", () => {
   });
 
   it("guards against a zero goal", () => {
-    const result = summarizeMonth(goal({ s1pGoal: 0 }), undefined, []);
+    const result = summarizeMonth(goal({ staffGoal: 0 }), undefined, []);
     expect(result.pctOfGoal).toBe(0);
   });
 });
@@ -175,7 +175,7 @@ describe("summarizeDriveForNine", () => {
   };
 
   it("marks qualified once actual clears the threshold", () => {
-    const summary = summarizeMonth(goal({ s1pGoal: 100000 }), undefined, [
+    const summary = summarizeMonth(goal({ staffGoal: 100000 }), undefined, [
       { date: "2026-04-10", totalProduction: 120000, creditAdjustments: 0 },
     ]);
     const result = summarizeDriveForNine(campaign, summary);
@@ -186,7 +186,7 @@ describe("summarizeDriveForNine", () => {
   });
 
   it("reports the gap remaining when below the threshold", () => {
-    const summary = summarizeMonth(goal({ s1pGoal: 100000 }), undefined, [
+    const summary = summarizeMonth(goal({ staffGoal: 100000 }), undefined, [
       { date: "2026-04-10", totalProduction: 100000, creditAdjustments: 0 },
     ]);
     const result = summarizeDriveForNine(campaign, summary);

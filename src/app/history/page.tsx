@@ -73,7 +73,7 @@ export default async function HistoryPage() {
       month: goal.month,
       label: goal.label,
       closed: goal.closed,
-      s1pGoal: goal.s1pGoal,
+      staffGoal: goal.staffGoal,
       suggestedActual: summary.actual,
       officialS1PActual: goal.officialS1PActual,
       closeNote: goal.closeNote,
@@ -224,7 +224,7 @@ export default async function HistoryPage() {
             </thead>
             <tbody>
               {rows.map(({ drive, goal, officialDrift, summary }) => {
-                const variance = summary.actual - goal.s1pGoal;
+                const variance = summary.actual - goal.staffGoal;
 
                 return (
                   <tr key={goal.month} className="border-t border-line">
@@ -232,7 +232,7 @@ export default async function HistoryPage() {
                       {goal.label}
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink">
-                      {money(goal.s1pGoal)}
+                      {money(goal.staffGoal)}
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink">
                       {summary.actual ? money(summary.actual) : "-"}

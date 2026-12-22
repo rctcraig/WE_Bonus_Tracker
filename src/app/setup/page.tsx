@@ -1,7 +1,7 @@
 import { SetupClient } from "@/app/setup/setup-client";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getActiveMonth, getPracticeData } from "@/lib/data";
-import { canEditProduction } from "@/lib/roles";
+import { canEditProduction, canViewMasterGoal } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,8 @@ export default async function SetupPage({
   searchParams: Promise<{ month?: string }>;
 }) {
   const currentProfile = await requireCurrentProfile();
-  const data = await getPracticeData();
+  const showMasterGoal = canViewMasterGoal(currentProfile.role);
+  const data = await getPracticeData({ includeMasterGoals: showMasterGoal });
   const params = await searchParams;
   const activeMonth = getActiveMonth(data.monthlyGoals);
   const selectedMonth =
@@ -26,6 +27,7 @@ export default async function SetupPage({
       initialMonth={selectedMonth}
       plans={data.monthPlans}
       productionEntries={data.productionEntries}
+      showMasterGoal={showMasterGoal}
     />
   );
 }

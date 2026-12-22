@@ -18,7 +18,9 @@ type SetupScheduleDayInput = {
 
 type SaveMonthSetupInput = {
   month: string;
-  s1pGoal: number;
+  staffGoal: number;
+  // number = set it, null = clear it, undefined = leave whatever is stored.
+  masterGoal?: number | null;
   avgMthDoctorDay: number;
   avgFridayDoctorDay: number;
   plannedWorkdayCount: number;
@@ -54,8 +56,16 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
     return { ok: false, message: "Choose a valid month." };
   }
 
-  if (!isNonNegativeNumber(input.s1pGoal)) {
-    return { ok: false, message: "The S1P goal must be zero or more." };
+  if (!isNonNegativeNumber(input.staffGoal)) {
+    return { ok: false, message: "The staff goal must be zero or more." };
+  }
+
+  if (
+    input.masterGoal !== undefined &&
+    input.masterGoal !== null &&
+    !isNonNegativeNumber(input.masterGoal)
+  ) {
+    return { ok: false, message: "The master goal must be zero or more." };
   }
 
   if (
@@ -123,8 +133,30 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
     };
   }
 
+  const { data: existingMasterGoal, error: existingMasterGoalError } =
+    await supabase
+      .from("master_goals")
+      .select("amount")
+      .eq("practice_id", currentProfile.practiceId)
+      .eq("month", monthDate)
+      .maybeSingle();
+
+  if (existingMasterGoalError) {
+    return { ok: false, message: existingMasterGoalError.message };
+  }
+
+  const masterGoalBefore = existingMasterGoal
+    ? Number(existingMasterGoal.amount)
+    : null;
+  const masterGoalAfter =
+    input.masterGoal === undefined
+      ? masterGoalBefore
+      : input.masterGoal === null
+        ? null
+        : toCents(input.masterGoal);
+
   // Capture the pre-save plan so the audit event can show what changed; the
-  // S1P goal drives the bonus, so its history matters.
+  // staff goal drives the bonus, so its history matters.
   const { data: existingPlan } = await supabase
     .from("month_plans")
     .select("id,avg_mth_doctor_day,avg_friday_doctor_day,planned_workday_count")
@@ -146,13 +178,37 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
     {
       practice_id: currentProfile.practiceId,
       month: monthDate,
-      s1p_goal: toCents(input.s1pGoal),
+      s1p_goal: toCents(input.staffGoal),
     },
     { onConflict: "practice_id,month" },
   );
 
   if (goalError) {
     return { ok: false, message: goalError.message };
+  }
+
+  // The master goal is written after the staff goal so the month row it hangs
+  // off always exists first.
+  if (masterGoalAfter !== masterGoalBefore) {
+    const { error: masterGoalError } =
+      masterGoalAfter === null
+        ? await supabase
+            .from("master_goals")
+            .delete()
+            .eq("practice_id", currentProfile.practiceId)
+            .eq("month", monthDate)
+        : await supabase.from("master_goals").upsert(
+            {
+              practice_id: currentProfile.practiceId,
+              month: monthDate,
+              amount: masterGoalAfter,
+            },
+            { onConflict: "practice_id,month" },
+          );
+
+    if (masterGoalError) {
+      return { ok: false, message: masterGoalError.message };
+    }
   }
 
   const { data: plan, error: planError } = await supabase
@@ -226,6 +282,7 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
       ? {
           month: input.month,
           s1p_goal: Number(existingGoal.s1p_goal),
+          master_goal: masterGoalBefore,
           avg_mth_doctor_day: existingPlan
             ? Number(existingPlan.avg_mth_doctor_day)
             : null,
@@ -238,7 +295,8 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
       : undefined,
     afterData: {
       month: input.month,
-      s1p_goal: toCents(input.s1pGoal),
+      s1p_goal: toCents(input.staffGoal),
+      master_goal: masterGoalAfter,
       avg_mth_doctor_day: toCents(input.avgMthDoctorDay),
       avg_friday_doctor_day: toCents(input.avgFridayDoctorDay),
       planned_workday_count: Math.max(Math.round(input.plannedWorkdayCount), 0),
@@ -249,6 +307,7 @@ export async function saveMonthSetup(input: SaveMonthSetupInput) {
   revalidatePath("/");
   revalidatePath("/setup");
   revalidatePath("/history");
+  revalidatePath("/insights");
 
   return { ok: true, message: `${input.month} setup saved.` };
 }

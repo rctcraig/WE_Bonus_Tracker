@@ -86,6 +86,26 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["monthly_goals"]["Insert"]>;
         Relationships: [];
       };
+      master_goals: {
+        Row: {
+          id: string;
+          practice_id: string;
+          month: string;
+          amount: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          practice_id: string;
+          month: string;
+          amount: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["master_goals"]["Insert"]>;
+        Relationships: [];
+      };
       month_plans: {
         Row: {
           id: string;

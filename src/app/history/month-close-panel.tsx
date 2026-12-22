@@ -11,7 +11,7 @@ export type CloseMonthOption = {
   month: string;
   label: string;
   closed: boolean;
-  s1pGoal: number;
+  staffGoal: number;
   suggestedActual: number;
   officialS1PActual?: number;
   closeNote?: string;
@@ -191,7 +191,7 @@ export function MonthClosePanel({ canReopen, months }: MonthClosePanelProps) {
               />
               <p className="mt-1 text-xs text-muted">
                 Internal entries total {money(selected.suggestedActual)} against
-                a {money(selected.s1pGoal)} goal.
+                a {money(selected.staffGoal)} goal.
               </p>
             </div>
             <div>

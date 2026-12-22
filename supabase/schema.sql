@@ -52,6 +52,19 @@ create table monthly_goals (
   unique (practice_id, month)
 );
 
+-- S1P's board budget per month (the "master goal"). Kept out of monthly_goals
+-- so row level security can hide it from staff sessions; monthly_goals.s1p_goal
+-- remains the goal the staff bonus is paid on.
+create table master_goals (
+  id uuid primary key default gen_random_uuid(),
+  practice_id uuid not null references practices(id) on delete cascade,
+  month date not null,
+  amount numeric(12, 2) not null check (amount >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (practice_id, month)
+);
+
 create table month_plans (
   id uuid primary key default gen_random_uuid(),
   practice_id uuid not null references practices(id) on delete cascade,
@@ -163,6 +176,10 @@ create trigger monthly_goals_touch_updated_at
 before update on monthly_goals
 for each row execute function touch_updated_at();
 
+create trigger master_goals_touch_updated_at
+before update on master_goals
+for each row execute function touch_updated_at();
+
 create trigger month_plans_touch_updated_at
 before update on month_plans
 for each row execute function touch_updated_at();
@@ -182,6 +199,7 @@ for each row execute function touch_updated_at();
 alter table practices enable row level security;
 alter table profiles enable row level security;
 alter table monthly_goals enable row level security;
+alter table master_goals enable row level security;
 alter table month_plans enable row level security;
 alter table schedule_days enable row level security;
 alter table production_entries enable row level security;
@@ -231,6 +249,16 @@ as $$
   select current_user_role() = 'admin'
 $$;
 
+create or replace function can_view_master_goals()
+returns boolean
+language sql
+security definer
+set search_path = public
+stable
+as $$
+  select current_user_role() in ('admin', 'manager', 'doctor')
+$$;
+
 create or replace function is_month_open(p_practice_id uuid, p_date date)
 returns boolean
 language sql
@@ -277,6 +305,26 @@ with check (
   can_manage()
   and practice_id = current_user_practice_id()
   and not closed
+);
+
+create policy "Master goals readable by managers and doctors"
+on master_goals for select
+using (
+  can_view_master_goals()
+  and practice_id = current_user_practice_id()
+);
+
+create policy "Managers maintain open master goals"
+on master_goals for all
+using (
+  can_manage()
+  and practice_id = current_user_practice_id()
+  and is_month_open(practice_id, month)
+)
+with check (
+  can_manage()
+  and practice_id = current_user_practice_id()
+  and is_month_open(practice_id, month)
 );
 
 create policy "Practice plans readable inside practice"

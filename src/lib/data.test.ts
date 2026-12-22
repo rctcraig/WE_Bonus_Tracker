@@ -6,7 +6,7 @@ function goal(month: string, overrides: Partial<MonthlyGoal> = {}): MonthlyGoal 
   return {
     month,
     label: month,
-    s1pGoal: 1000,
+    staffGoal: 1000,
     closed: false,
     ...overrides,
   };

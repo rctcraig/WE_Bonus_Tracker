@@ -26,7 +26,7 @@ export const monthlyGoals: MonthlyGoal[] = [
   {
     month: "2026-01",
     label: "January",
-    s1pGoal: 940077.4,
+    staffGoal: 940077.4,
     closed: true,
     officialS1PActual: 961400.4,
     historicalAdjustedActual: 942379.07,
@@ -34,7 +34,7 @@ export const monthlyGoals: MonthlyGoal[] = [
   {
     month: "2026-02",
     label: "February",
-    s1pGoal: 862853.09,
+    staffGoal: 862853.09,
     closed: true,
     officialS1PActual: 936157.98,
     historicalAdjustedActual: 947129,
@@ -42,7 +42,7 @@ export const monthlyGoals: MonthlyGoal[] = [
   {
     month: "2026-03",
     label: "March",
-    s1pGoal: 838753.3,
+    staffGoal: 838753.3,
     closed: true,
     officialS1PActual: 885354.52,
     historicalAdjustedActual: 879208.13,
@@ -50,23 +50,23 @@ export const monthlyGoals: MonthlyGoal[] = [
   {
     month: "2026-04",
     label: "April",
-    s1pGoal: 816368.27,
+    staffGoal: 816368.27,
     closed: true,
     historicalAdjustedActual: 975704.35,
   },
   {
     month: "2026-05",
     label: "May",
-    s1pGoal: 936583.05,
+    staffGoal: 936583.05,
     closed: false,
   },
-  { month: "2026-06", label: "June", s1pGoal: 1108492.51, closed: false },
-  { month: "2026-07", label: "July", s1pGoal: 1068755.66, closed: false },
-  { month: "2026-08", label: "August", s1pGoal: 986617.27, closed: false },
-  { month: "2026-09", label: "September", s1pGoal: 1008663.58, closed: false },
-  { month: "2026-10", label: "October", s1pGoal: 1058726.62, closed: false },
-  { month: "2026-11", label: "November", s1pGoal: 969370.5, closed: false },
-  { month: "2026-12", label: "December", s1pGoal: 1047783.75, closed: false },
+  { month: "2026-06", label: "June", staffGoal: 1108492.51, closed: false },
+  { month: "2026-07", label: "July", staffGoal: 1068755.66, closed: false },
+  { month: "2026-08", label: "August", staffGoal: 986617.27, closed: false },
+  { month: "2026-09", label: "September", staffGoal: 1008663.58, closed: false },
+  { month: "2026-10", label: "October", staffGoal: 1058726.62, closed: false },
+  { month: "2026-11", label: "November", staffGoal: 969370.5, closed: false },
+  { month: "2026-12", label: "December", staffGoal: 1047783.75, closed: false },
 ];
 
 export const driveForNineCampaigns: DriveForNineCampaign[] = [
