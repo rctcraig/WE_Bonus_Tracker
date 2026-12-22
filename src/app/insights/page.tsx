@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { Fragment } from "react";
 import {
   Activity,
   BarChart3,
@@ -7,6 +8,11 @@ import {
   Target,
   TrendingUp,
 } from "lucide-react";
+import {
+  BudgetBridgeSection,
+  type BridgeRow,
+} from "@/app/insights/budget-bridge-section";
+import { DoctorDaysSection } from "@/app/insights/doctor-days-section";
 import { MetricCard } from "@/components/metric-card";
 import { ProgressBar } from "@/components/progress-bar";
 import { StatusBadge } from "@/components/status-badge";
@@ -17,9 +23,23 @@ import {
   summarizeMonth,
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
+import {
+  actualRatesForYear,
+  bridgeMonth,
+  doctorDaysForMonth,
+  hasBudgetRates,
+  summarizeBridge,
+} from "@/lib/budget-bridge";
+import { getBudgetRates } from "@/lib/budget-years";
+import { doctorPaces } from "@/lib/doctor-pace";
+import { getDoctorDaysForYear, getDoctorRoster } from "@/lib/doctors";
 import { getActiveMonth, getPracticeData } from "@/lib/data";
 import { pctOf, summarizeMasterBudget } from "@/lib/master-budget";
-import { canViewInsights, canViewMasterGoal } from "@/lib/roles";
+import {
+  canEditProduction,
+  canViewInsights,
+  canViewMasterGoal,
+} from "@/lib/roles";
 import type { MonthPlan, MonthlyGoal, ProductionEntry } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -192,6 +212,71 @@ export default async function InsightsPage({
   );
   const annualMasterGoal = yearMasterGoals.reduce((sum, goal) => sum + goal, 0);
   const rowLabel = new Map(rows.map((row) => [row.month, row.label]));
+  // Quarter subtotals for the two-budgets table, keyed by the last month of
+  // each quarter in view so they can be rendered right after it.
+  const quarterOf = (month: string) =>
+    Math.floor((Number(month.slice(5, 7)) - 1) / 3) + 1;
+  const quarterSubtotals = new Map(
+    [1, 2, 3, 4].flatMap((quarter) => {
+      const quarterMonths = (master?.months ?? []).filter(
+        (month) => quarterOf(month.month) === quarter,
+      );
+      const subtotal = summarizeMasterBudget(quarterMonths);
+      const lastMonth = quarterMonths.at(-1)?.month;
+
+      return subtotal && lastMonth
+        ? [[lastMonth, { quarter, ...subtotal }] as const]
+        : [];
+    }),
+  );
+
+  // Days and productivity: why production is ahead of or behind each budget.
+  const canEdit = canEditProduction(profile.role);
+  const budgetRates = canViewMasterGoal(profile.role)
+    ? await getBudgetRates(profile.practiceId, selectedYear)
+    : undefined;
+  const bridgeRows: BridgeRow[] = hasBudgetRates(budgetRates)
+    ? rows.flatMap((row) => {
+        const isForecast = row.month === activeMonth;
+        const month = bridgeMonth(
+          {
+            month: row.month,
+            production: row.forecast,
+            doctorDays: doctorDaysForMonth(
+              getMonthPlanFromData(data.monthPlans, row.month),
+              data.productionEntries
+                .filter((entry) => entry.date.startsWith(row.month))
+                .map((entry) => entry.date),
+              isForecast ? "forecast" : "worked",
+            ),
+            staffGoal: row.goal,
+            masterGoal: row.masterGoal,
+          },
+          budgetRates,
+        );
+
+        return month ? [{ ...month, label: row.label, isForecast }] : [];
+      })
+    : [];
+  const bridgeSummary = hasBudgetRates(budgetRates)
+    ? summarizeBridge(bridgeRows, budgetRates)
+    : undefined;
+  const priorYear = String(Number(selectedYear) - 1);
+  const priorYearRates = actualRatesForYear(
+    data.monthPlans,
+    data.productionEntries,
+    priorYear,
+  );
+  // Each doctor's days against contract are for admins and office managers.
+  const doctorPace = canEdit
+    ? doctorPaces(
+        ...(await Promise.all([
+          getDoctorRoster(profile.practiceId),
+          getDoctorDaysForYear(profile.practiceId, selectedYear),
+        ])),
+        selectedYear,
+      )
+    : { asOf: undefined, paces: [] };
   const bestMonth = rows.reduce<MonthInsight | null>(
     (best, row) => (!best || row.pct > best.pct ? row : best),
     null,
@@ -395,40 +480,74 @@ export default async function InsightsPage({
               <tbody>
                 {master.months.map((month) => {
                   const toMaster = month.forecast - month.masterGoal;
+                  const quarter = quarterSubtotals.get(month.month);
 
                   return (
-                    <tr key={month.month} className="border-t border-line">
-                      <td className="px-4 py-3 font-medium text-ink">
-                        {rowLabel.get(month.month) ?? month.month}
-                        {month.month === activeMonth ? (
-                          <span className="ml-2 text-xs font-normal text-muted">
-                            forecast
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-ink">
-                        {money(month.forecast)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-muted">
-                        {money(month.staffGoal)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-ink">
-                        {percent(pctOf(month.forecast, month.staffGoal))}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-muted">
-                        {money(month.masterGoal)}
-                      </td>
-                      <td className="px-4 py-3 text-right font-mono text-ink">
-                        {percent(pctOf(month.forecast, month.masterGoal))}
-                      </td>
-                      <td
-                        className={`px-4 py-3 text-right font-mono ${
-                          toMaster >= 0 ? "text-success" : "text-danger"
-                        }`}
-                      >
-                        {money(toMaster)}
-                      </td>
-                    </tr>
+                    <Fragment key={month.month}>
+                      <tr className="border-t border-line">
+                        <td className="px-4 py-3 font-medium text-ink">
+                          {rowLabel.get(month.month) ?? month.month}
+                          {month.month === activeMonth ? (
+                            <span className="ml-2 text-xs font-normal text-muted">
+                              forecast
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-ink">
+                          {money(month.forecast)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-muted">
+                          {money(month.staffGoal)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-ink">
+                          {percent(pctOf(month.forecast, month.staffGoal))}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-muted">
+                          {money(month.masterGoal)}
+                        </td>
+                        <td className="px-4 py-3 text-right font-mono text-ink">
+                          {percent(pctOf(month.forecast, month.masterGoal))}
+                        </td>
+                        <td
+                          className={`px-4 py-3 text-right font-mono ${
+                            toMaster >= 0 ? "text-success" : "text-danger"
+                          }`}
+                        >
+                          {money(toMaster)}
+                        </td>
+                      </tr>
+                      {quarter ? (
+                        <tr className="border-t border-line bg-background text-xs font-semibold">
+                          <td className="px-4 py-2 text-muted">
+                            Q{quarter.quarter}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-ink">
+                            {money(quarter.forecast)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-muted">
+                            {money(quarter.staffGoal)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-ink">
+                            {percent(quarter.forecastPctOfStaff)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-muted">
+                            {money(quarter.masterGoal)}
+                          </td>
+                          <td className="px-4 py-2 text-right font-mono text-ink">
+                            {percent(quarter.forecastPctOfMaster)}
+                          </td>
+                          <td
+                            className={`px-4 py-2 text-right font-mono ${
+                              quarter.forecastVarianceToMaster >= 0
+                                ? "text-success"
+                                : "text-danger"
+                            }`}
+                          >
+                            {money(quarter.forecastVarianceToMaster)}
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
                 <tr className="border-t-2 border-line font-semibold">
@@ -476,6 +595,31 @@ export default async function InsightsPage({
           budget for a month in Setup to track it here beside the staff goal.
         </p>
       ) : null}
+
+      <BudgetBridgeSection
+        year={selectedYear}
+        canEdit={canEdit}
+        rates={hasBudgetRates(budgetRates) ? budgetRates : undefined}
+        rows={bridgeRows}
+        summary={bridgeSummary}
+        annualStaffGoal={annualGoal}
+        annualMasterGoal={
+          yearGoals.length > 0 && yearMasterGoals.length === yearGoals.length
+            ? annualMasterGoal
+            : undefined
+        }
+        reference={{
+          year: Number(priorYear),
+          mth: priorYearRates.mth,
+          friday: priorYearRates.friday,
+        }}
+      />
+
+      <DoctorDaysSection
+        year={selectedYear}
+        asOf={doctorPace.asOf}
+        paces={doctorPace.paces}
+      />
 
       <section className="grid gap-4 lg:grid-cols-[1.05fr_0.95fr]">
         <div className="rounded-lg border border-line bg-panel p-5 shadow-sm">

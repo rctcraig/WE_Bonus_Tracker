@@ -1,4 +1,5 @@
 import { toDoctorFraction } from "@/lib/doctor-days";
+import { fetchAllRows } from "@/lib/fetch-all-rows";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Doctor, DoctorDay } from "@/lib/types";
 
@@ -96,6 +97,15 @@ export async function getDoctorRoster(practiceId: string): Promise<Doctor[]> {
   }));
 }
 
+function toDoctorDay(row: DoctorDayRow): DoctorDay {
+  return {
+    doctorId: row.doctor_id,
+    date: row.work_date,
+    scheduled: toDoctorFraction(row.scheduled),
+    worked: row.worked === null ? undefined : toDoctorFraction(row.worked),
+  };
+}
+
 function lastDayOfMonth(month: string) {
   const [year, monthNumber] = month.split("-").map(Number);
   const day = new Date(year, monthNumber, 0).getDate();
@@ -121,10 +131,26 @@ export async function getDoctorDaysForMonth(
     throw new Error(error.message);
   }
 
-  return ((data ?? []) as DoctorDayRow[]).map((row) => ({
-    doctorId: row.doctor_id,
-    date: row.work_date,
-    scheduled: toDoctorFraction(row.scheduled),
-    worked: row.worked === null ? undefined : toDoctorFraction(row.worked),
-  }));
+  return ((data ?? []) as DoctorDayRow[]).map(toDoctorDay);
+}
+
+// A full year is over a thousand rows, so it is read in pages.
+export async function getDoctorDaysForYear(
+  practiceId: string,
+  year: string,
+): Promise<DoctorDay[]> {
+  const supabase = getSupabaseAdminClient();
+  const rows = await fetchAllRows<DoctorDayRow>((from, to) =>
+    supabase
+      .from("doctor_days")
+      .select("doctor_id,work_date,scheduled,worked", { count: "exact" })
+      .eq("practice_id", practiceId)
+      .gte("work_date", `${year}-01-01`)
+      .lte("work_date", `${year}-12-31`)
+      .order("work_date", { ascending: true })
+      .order("doctor_id", { ascending: true })
+      .range(from, to),
+  );
+
+  return rows.map(toDoctorDay);
 }

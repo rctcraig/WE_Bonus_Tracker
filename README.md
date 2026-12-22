@@ -116,6 +116,26 @@ roles, and row level security on `master_goals` blocks them at the database.
 Existing databases need `supabase/migrations/0002_master_goals.sql` applied
 before this version is deployed.
 
+## Days and Productivity
+
+Insights explains the gap to each budget as two effects that add up exactly:
+
+- **Productivity**: production minus what the doctor-days worked would have
+  produced at the budget's rate per doctor-day.
+- **Days**: doctor-days worked minus the days the goal implies at that rate.
+
+Both budgets share one rate, so there is one productivity effect and a days
+effect per budget. Admins and office managers enter the year's budget rates
+(Monday-Thursday and Friday production per doctor-day) on Insights; they are
+stored in `budget_years`. Doctor-days are counted in Monday-Thursday
+equivalents, a Friday weighing the ratio of the two rates.
+
+Insights also lists each doctor's confirmed days against contract pace, for
+admins and office managers only.
+
+Existing databases need `supabase/migrations/0004_budget_years.sql` applied
+before this version is deployed.
+
 ## Doctor Attendance
 
 Months can be planned doctor by doctor instead of by headcount:
