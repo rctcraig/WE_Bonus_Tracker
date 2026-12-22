@@ -65,6 +65,20 @@ create table master_goals (
   unique (practice_id, month)
 );
 
+-- The budget's production per doctor-day for a year. Both budgets share these
+-- rates and differ only in days, which is what lets Insights split variance
+-- into days worked and production per day.
+create table budget_years (
+  id uuid primary key default gen_random_uuid(),
+  practice_id uuid not null references practices(id) on delete cascade,
+  year integer not null check (year between 2000 and 2100),
+  target_mth_doctor_day numeric(10, 2) not null check (target_mth_doctor_day > 0),
+  target_friday_doctor_day numeric(10, 2) not null check (target_friday_doctor_day >= 0),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (practice_id, year)
+);
+
 create table month_plans (
   id uuid primary key default gen_random_uuid(),
   practice_id uuid not null references practices(id) on delete cascade,
@@ -237,6 +251,10 @@ create trigger master_goals_touch_updated_at
 before update on master_goals
 for each row execute function touch_updated_at();
 
+create trigger budget_years_touch_updated_at
+before update on budget_years
+for each row execute function touch_updated_at();
+
 create trigger month_plans_touch_updated_at
 before update on month_plans
 for each row execute function touch_updated_at();
@@ -269,6 +287,7 @@ alter table practices enable row level security;
 alter table profiles enable row level security;
 alter table monthly_goals enable row level security;
 alter table master_goals enable row level security;
+alter table budget_years enable row level security;
 alter table month_plans enable row level security;
 alter table schedule_days enable row level security;
 alter table doctors enable row level security;
@@ -488,6 +507,18 @@ with check (
   and practice_id = current_user_practice_id()
   and is_month_open(practice_id, month)
 );
+
+create policy "Budget years readable by managers and doctors"
+on budget_years for select
+using (
+  can_view_master_goals()
+  and practice_id = current_user_practice_id()
+);
+
+create policy "Managers maintain budget years"
+on budget_years for all
+using (can_manage() and practice_id = current_user_practice_id())
+with check (can_manage() and practice_id = current_user_practice_id());
 
 create policy "Practice plans readable inside practice"
 on month_plans for select

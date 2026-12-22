@@ -106,6 +106,28 @@ export type Database = {
         Update: Partial<Database["public"]["Tables"]["master_goals"]["Insert"]>;
         Relationships: [];
       };
+      budget_years: {
+        Row: {
+          id: string;
+          practice_id: string;
+          year: number;
+          target_mth_doctor_day: number;
+          target_friday_doctor_day: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          practice_id: string;
+          year: number;
+          target_mth_doctor_day: number;
+          target_friday_doctor_day: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["budget_years"]["Insert"]>;
+        Relationships: [];
+      };
       month_plans: {
         Row: {
           id: string;

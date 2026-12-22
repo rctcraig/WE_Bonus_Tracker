@@ -51,6 +51,7 @@ const auditEventLabels: Record<string, string> = {
   month_setup_saved: "Month setup saved",
   production_entries_saved: "Production saved",
   attendance_confirmed: "Doctor attendance confirmed",
+  budget_rates_saved: "Budget rates saved",
   doctor_added: "Doctor added",
   doctor_saved: "Doctor saved",
   doctor_removed: "Doctor removed",
@@ -71,6 +72,8 @@ function auditEventDetail(event: AuditEventRow) {
   if (payload && !Array.isArray(payload)) {
     if (typeof payload.month === "string") {
       parts.push(payload.month);
+    } else if (typeof payload.year === "number") {
+      parts.push(String(payload.year));
     } else if (typeof payload.doctor === "string") {
       parts.push(payload.doctor);
     } else if (typeof payload.work_date === "string") {
