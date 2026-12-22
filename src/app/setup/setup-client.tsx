@@ -72,6 +72,9 @@ type SetupClientProps = {
   // viewers who may not see per-doctor schedules.
   doctors: Doctor[];
   doctorDays: DoctorDay[];
+  // Years whose goals are locked; their goals change only through logged
+  // adjustments on the History page.
+  lockedYears: string[];
 };
 
 type AverageRecommendation = {
@@ -134,8 +137,10 @@ function draftForMonth(
     month,
     // Keep cents: rounding here would silently rewrite a $1,108,492.51 goal
     // to $1,108,493.00 on the next save.
-    staffGoal: goal?.staffGoal ?? 0,
-    masterGoal: goal?.masterGoal ?? null,
+    // The inputs edit the original budget, not the goal in force: saving the
+    // adjusted figure here would bake the adjustments in a second time.
+    staffGoal: goal?.baseStaffGoal ?? goal?.staffGoal ?? 0,
+    masterGoal: goal?.baseMasterGoal ?? goal?.masterGoal ?? null,
     avgMthDoctorDay:
       plan?.avgMthDoctorDay ??
       recommendation.mthAverage ??
@@ -259,6 +264,7 @@ export function SetupClient({
   showMasterGoal,
   doctors,
   doctorDays,
+  lockedYears,
 }: SetupClientProps) {
   const router = useRouter();
   const initialRecommendation = averageRecommendationForMonth(
@@ -305,6 +311,18 @@ export function SetupClient({
   const selectedGoal = goals.find((goal) => goal.month === draft.month);
   const selectedMonthClosed = selectedGoal?.closed ?? false;
   const canEditSelectedMonth = canEditSetup && !selectedMonthClosed;
+  const goalsLocked = lockedYears.includes(draft.month.slice(0, 4));
+  const canEditGoals = canEditSelectedMonth && !goalsLocked;
+  // What the bonus is measured against today: the original plus adjustments.
+  const staffGoalInForce = selectedGoal?.staffGoal ?? draft.staffGoal;
+  const staffGoalAdjusted =
+    selectedGoal !== undefined &&
+    selectedGoal.baseStaffGoal !== undefined &&
+    selectedGoal.baseStaffGoal !== selectedGoal.staffGoal;
+  const masterGoalAdjusted =
+    selectedGoal?.masterGoal !== undefined &&
+    selectedGoal.baseMasterGoal !== undefined &&
+    selectedGoal.baseMasterGoal !== selectedGoal.masterGoal;
   const sortedDays = useMemo(
     () => [...draft.scheduleDays].sort((a, b) => a.date.localeCompare(b.date)),
     [draft.scheduleDays],
@@ -492,8 +510,10 @@ export function SetupClient({
         month: draft.month,
         staffGoal: draft.staffGoal,
         // Left undefined for viewers who cannot see it, so a save can never
-        // clear a master goal the page did not show.
-        masterGoal: showMasterGoal ? draft.masterGoal : undefined,
+        // clear a master goal the page did not show. Also left alone once the
+        // year's goals are locked.
+        masterGoal:
+          showMasterGoal && !goalsLocked ? draft.masterGoal : undefined,
         avgMthDoctorDay: draft.avgMthDoctorDay,
         avgFridayDoctorDay: draft.avgFridayDoctorDay,
         plannedWorkdayCount: draft.plannedWorkdayCount,
@@ -601,12 +621,14 @@ export function SetupClient({
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
         <MetricCard
           title="Staff goal"
-          value={money(draft.staffGoal)}
+          value={money(goalsLocked ? staffGoalInForce : draft.staffGoal)}
           detail={
             showMasterGoal && draft.masterGoal !== null
-              ? `${money(draft.masterGoal)} master goal · ${money(
-                  expectedCapacity,
-                )} scheduled capacity`
+              ? `${money(
+                  goalsLocked
+                    ? (selectedGoal?.masterGoal ?? draft.masterGoal)
+                    : draft.masterGoal,
+                )} master goal · ${money(expectedCapacity)} scheduled capacity`
               : `${money(expectedCapacity)} scheduled capacity`
           }
           icon={<ClipboardCheck className="h-4 w-4" aria-hidden="true" />}
@@ -654,12 +676,18 @@ export function SetupClient({
                 min="0"
                 step="0.01"
                 value={draft.staffGoal}
-                disabled={!canEditSelectedMonth}
+                disabled={!canEditGoals}
                 onChange={(event) => updateDraft("staffGoal", event.target.value)}
                 className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3 text-right font-mono text-ink disabled:bg-background disabled:text-muted"
               />
               <span className="mt-1 block text-xs font-normal text-muted">
-                The staff bonus is paid on this goal.
+                {goalsLocked
+                  ? staffGoalAdjusted
+                    ? `Original budget, locked. The goal in force is ${money(
+                        staffGoalInForce,
+                      )} after adjustments.`
+                    : "Locked for the year. Changes are recorded as adjustments on the History page."
+                  : "The staff bonus is paid on this goal."}
               </span>
             </label>
             {showMasterGoal ? (
@@ -671,13 +699,16 @@ export function SetupClient({
                   step="0.01"
                   placeholder="Not entered"
                   value={draft.masterGoal ?? ""}
-                  disabled={!canEditSelectedMonth}
+                  disabled={!canEditGoals}
                   onChange={(event) => updateMasterGoal(event.target.value)}
                   className="mt-2 h-11 w-full rounded-lg border border-line bg-white px-3 text-right font-mono text-ink disabled:bg-background disabled:text-muted"
                 />
                 <span className="mt-1 block text-xs font-normal text-muted">
-                  S1P&apos;s board budget. Tracked on Insights; never used for
-                  the bonus and not shown to staff.
+                  {goalsLocked && masterGoalAdjusted
+                    ? `Original budget, locked. In force: ${money(
+                        selectedGoal?.masterGoal ?? 0,
+                      )} after adjustments.`
+                    : "S1P's board budget. Tracked on Insights; never used for the bonus and not shown to staff."}
                 </span>
               </label>
             ) : null}

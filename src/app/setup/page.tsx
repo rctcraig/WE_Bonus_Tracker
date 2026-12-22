@@ -39,6 +39,7 @@ export default async function SetupPage({
       canEditSetup={canEditSetup}
       doctors={doctors}
       doctorDays={doctorDays}
+      lockedYears={data.lockedYears}
       goals={data.monthlyGoals}
       initialMonth={selectedMonth}
       plans={data.monthPlans}

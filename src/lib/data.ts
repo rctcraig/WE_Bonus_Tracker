@@ -1,9 +1,13 @@
 import { fetchAllRows } from "@/lib/fetch-all-rows";
+import { adjustmentTotal, goalInForce } from "@/lib/goal-adjustments";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type {
   BonusTier,
   DriveForNineCampaign,
   DriveForNineResult,
+  GoalAdjustment,
+  GoalAdjustmentKind,
+  GoalBasis,
   MonthPlan,
   MonthlyGoal,
   ProductionEntry,
@@ -32,6 +36,16 @@ type MonthlyGoalRow = {
 type MasterGoalRow = {
   month: string;
   amount: string | number;
+};
+
+type GoalAdjustmentRow = {
+  id: string;
+  month: string;
+  basis: GoalBasis;
+  amount: string | number;
+  kind: GoalAdjustmentKind;
+  reason: string;
+  created_at: string;
 };
 
 type MonthPlanRow = {
@@ -80,6 +94,11 @@ export type PracticeData = {
   bonusTiers: BonusTier[];
   driveForNineCampaigns: DriveForNineCampaign[];
   quarters: Quarter[];
+  // Years whose goals are locked: changes go through logged adjustments.
+  lockedYears: string[];
+  // Newest first. Master-budget adjustments are only included for viewers
+  // allowed to see the master budget.
+  goalAdjustments: GoalAdjustment[];
 };
 
 export const practiceSlug = "wichita-endodontics";
@@ -220,6 +239,8 @@ export async function getPracticeData({
     bonusTiersResult,
     driveForNineResult,
     masterGoalsResult,
+    goalLocksResult,
+    goalAdjustmentsResult,
   ] = await Promise.all([
     supabase
       .from("monthly_goals")
@@ -251,6 +272,20 @@ export async function getPracticeData({
           .select("month,amount")
           .eq("practice_id", practice.id)
       : Promise.resolve({ data: [] as MasterGoalRow[], error: null }),
+    supabase.from("goal_locks").select("year").eq("practice_id", practice.id),
+    // Without permission to see the master budget, its adjustments are never
+    // read at all.
+    (includeMasterGoals
+      ? supabase.from("goal_adjustments").select(
+          "id,month,basis,amount,kind,reason,created_at",
+        )
+      : supabase
+          .from("goal_adjustments")
+          .select("id,month,basis,amount,kind,reason,created_at")
+          .eq("basis", "staff")
+    )
+      .eq("practice_id", practice.id)
+      .order("created_at", { ascending: false }),
   ]);
 
   for (const result of [
@@ -259,6 +294,8 @@ export async function getPracticeData({
     bonusTiersResult,
     driveForNineResult,
     masterGoalsResult,
+    goalLocksResult,
+    goalAdjustmentsResult,
   ]) {
     if (result.error) {
       throw new Error(result.error.message);
@@ -306,19 +343,52 @@ export async function getPracticeData({
       Number(row.amount),
     ]),
   );
-  const monthlyGoals = ((monthlyGoalsResult.data ?? []) as MonthlyGoalRow[]).map(
-    (goal): MonthlyGoal => ({
-      month: monthId(goal.month),
-      label: monthLabel(monthId(goal.month)),
-      staffGoal: Number(goal.s1p_goal),
-      masterGoal: masterGoalByMonth.get(monthId(goal.month)),
-      closed: goal.closed,
-      officialS1PActual: toNumber(goal.official_s1p_actual),
-      historicalAdjustedActual: toNumber(goal.historical_adjusted_actual),
-      profitabilityStatus: goal.profitability_status,
-      closeNote: goal.close_note ?? undefined,
-      closedAt: goal.closed_at ?? undefined,
+  const goalAdjustments = (
+    (goalAdjustmentsResult.data ?? []) as GoalAdjustmentRow[]
+  ).map(
+    (row): GoalAdjustment => ({
+      id: row.id,
+      month: monthId(row.month),
+      basis: row.basis,
+      amount: Number(row.amount),
+      kind: row.kind,
+      reason: row.reason,
+      createdAt: row.created_at,
     }),
+  );
+  // The stored goal is the original budget; the goal in force adds the logged
+  // adjustments. Everything downstream (bonus tiers, forecasts, exports) reads
+  // the goal in force.
+  const monthlyGoals = ((monthlyGoalsResult.data ?? []) as MonthlyGoalRow[]).map(
+    (goal): MonthlyGoal => {
+      const month = monthId(goal.month);
+      const baseStaffGoal = Number(goal.s1p_goal);
+      const baseMasterGoal = masterGoalByMonth.get(month);
+
+      return {
+        month,
+        label: monthLabel(month),
+        staffGoal: goalInForce(
+          baseStaffGoal,
+          adjustmentTotal(goalAdjustments, month, "staff"),
+        ),
+        masterGoal:
+          baseMasterGoal === undefined
+            ? undefined
+            : goalInForce(
+                baseMasterGoal,
+                adjustmentTotal(goalAdjustments, month, "master"),
+              ),
+        baseStaffGoal,
+        baseMasterGoal,
+        closed: goal.closed,
+        officialS1PActual: toNumber(goal.official_s1p_actual),
+        historicalAdjustedActual: toNumber(goal.historical_adjusted_actual),
+        profitabilityStatus: goal.profitability_status,
+        closeNote: goal.close_note ?? undefined,
+        closedAt: goal.closed_at ?? undefined,
+      };
+    },
   );
   const monthPlans = planRows.map((plan): MonthPlan => {
     const scheduledDays = scheduleRows
@@ -375,5 +445,9 @@ export async function getPracticeData({
     bonusTiers,
     driveForNineCampaigns,
     quarters: buildQuarters(monthlyGoals),
+    lockedYears: ((goalLocksResult.data ?? []) as { year: number }[])
+      .map((lock) => String(lock.year))
+      .sort(),
+    goalAdjustments,
   };
 }
