@@ -20,6 +20,10 @@ export type SaveDoctorInput = {
   usualDays: number[];
   // days: null removes that year's contract.
   contracts: { year: number; days: number | null }[];
+  // The login this doctor signs in with, or null for none.
+  userId: string | null;
+  // Lets that login keep private production figures. Ignored without a login.
+  personalTrackingEnabled: boolean;
 };
 
 function revalidateDoctorPages() {
@@ -99,6 +103,24 @@ export async function saveDoctor(input: SaveDoctorInput) {
   }
 
   const supabase = getSupabaseAdminClient();
+
+  if (input.userId !== null) {
+    const { data: login, error: loginError } = await supabase
+      .from("profiles")
+      .select("user_id")
+      .eq("user_id", input.userId)
+      .eq("practice_id", currentProfile.practiceId)
+      .maybeSingle();
+
+    if (loginError) {
+      return { ok: false, message: loginError.message };
+    }
+
+    if (!login) {
+      return { ok: false, message: "That login is not a user of this practice." };
+    }
+  }
+
   const values = {
     full_name: fullName,
     short_name: shortName,
@@ -110,6 +132,9 @@ export async function saveDoctor(input: SaveDoctorInput) {
     usual_wed: input.usualDays[2],
     usual_thu: input.usualDays[3],
     usual_fri: input.usualDays[4],
+    user_id: input.userId,
+    personal_tracking_enabled:
+      input.userId !== null && input.personalTrackingEnabled,
   };
   let doctorId = input.id;
 
@@ -191,6 +216,8 @@ export async function saveDoctor(input: SaveDoctorInput) {
       first_day: input.firstDay,
       last_day: input.lastDay,
       usual_days: input.usualDays,
+      login_linked: input.userId !== null,
+      personal_tracking_enabled: values.personal_tracking_enabled,
       contracts: Object.fromEntries(
         input.contracts.map((contract) => [contract.year, contract.days]),
       ),
@@ -206,11 +233,15 @@ export async function saveDoctor(input: SaveDoctorInput) {
 }
 
 function doctorSaveErrorMessage(error: { code?: string; message: string }) {
-  // 23505 = unique violation; the only unique rule a user can trip is the
-  // short name within the practice.
-  return error.code === "23505"
-    ? "Another doctor already uses that short name."
-    : error.message;
+  // 23505 = unique violation: either the short name within the practice, or
+  // the one-doctor-per-login rule.
+  if (error.code !== "23505") {
+    return error.message;
+  }
+
+  return error.message.includes("user_id")
+    ? "That login is already linked to another doctor."
+    : "Another doctor already uses that short name.";
 }
 
 export async function deleteDoctor(doctorId: string) {
@@ -226,7 +257,7 @@ export async function deleteDoctor(doctorId: string) {
   const supabase = getSupabaseAdminClient();
   const { data: doctor, error: doctorError } = await supabase
     .from("doctors")
-    .select("id,short_name")
+    .select("id,short_name,user_id")
     .eq("id", doctorId)
     .eq("practice_id", currentProfile.practiceId)
     .maybeSingle();
@@ -237,6 +268,13 @@ export async function deleteDoctor(doctorId: string) {
 
   if (!doctor) {
     return { ok: false, message: "That doctor no longer exists." };
+  }
+
+  if (doctor.user_id) {
+    return {
+      ok: false,
+      message: `${doctor.short_name} is linked to a login. Unlink it first if you really mean to remove them.`,
+    };
   }
 
   // Deleting a doctor would cascade away their attendance history, so it is

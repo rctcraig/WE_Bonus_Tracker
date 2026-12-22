@@ -8,10 +8,17 @@ import { toDoctorFraction } from "@/lib/doctor-days";
 import { compactDate } from "@/lib/format";
 import type { Doctor, DoctorFraction } from "@/lib/types";
 
+export type RosterLogin = {
+  userId: string;
+  name: string;
+};
+
 type DoctorRosterProps = {
   doctors: Doctor[];
   // Contract years to show, e.g. this year and next.
   years: number[];
+  // Practice users a doctor can be linked to.
+  logins: RosterLogin[];
 };
 
 type DoctorDraft = {
@@ -22,6 +29,8 @@ type DoctorDraft = {
   lastDay: string;
   usualDays: DoctorFraction[];
   contracts: Record<number, string>;
+  userId: string;
+  personalTrackingEnabled: boolean;
 };
 
 const weekdayLabels = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -42,6 +51,8 @@ function draftFor(doctor: Doctor | undefined, years: number[], order: number) {
         doctor?.contractedDays[String(year)]?.toString() ?? "",
       ]),
     ),
+    userId: doctor?.linkedUserId ?? "",
+    personalTrackingEnabled: doctor?.personalTrackingEnabled ?? false,
   } satisfies DoctorDraft;
 }
 
@@ -76,11 +87,13 @@ function workingRange(doctor: Doctor) {
 function DoctorForm({
   doctor,
   years,
+  logins,
   nextOrder,
   onDone,
 }: {
   doctor?: Doctor;
   years: number[];
+  logins: RosterLogin[];
   nextOrder: number;
   onDone: (message?: string) => void;
 }) {
@@ -116,6 +129,8 @@ function DoctorForm({
               ? null
               : Number(draft.contracts[year]),
         })),
+        userId: draft.userId || null,
+        personalTrackingEnabled: draft.personalTrackingEnabled,
       });
 
       if (result.ok) {
@@ -249,6 +264,58 @@ function DoctorForm({
         </label>
       </div>
 
+      <fieldset className="mt-4 border-t border-line pt-4">
+        <legend className="sr-only">Login and My numbers</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="text-sm font-medium text-ink">
+            Login
+            <select
+              value={draft.userId}
+              onChange={(event) => {
+                const userId = event.target.value;
+                setDraft((current) => ({
+                  ...current,
+                  userId,
+                  personalTrackingEnabled: userId
+                    ? current.personalTrackingEnabled
+                    : false,
+                }));
+              }}
+              className={inputClass}
+            >
+              <option value="">Not linked</option>
+              {logins.map((login) => (
+                <option key={login.userId} value={login.userId}>
+                  {login.name}
+                </option>
+              ))}
+            </select>
+            <span className="mt-1 block text-xs font-normal text-muted">
+              The account this doctor signs in with, whatever its role.
+            </span>
+          </label>
+          <label className="flex items-start gap-3 text-sm font-medium text-ink sm:pt-7">
+            <input
+              type="checkbox"
+              checked={draft.personalTrackingEnabled}
+              disabled={!draft.userId}
+              onChange={(event) =>
+                update("personalTrackingEnabled", event.target.checked)
+              }
+              className="mt-0.5 h-4 w-4"
+            />
+            <span>
+              My numbers
+              <span className="mt-1 block text-xs font-normal text-muted">
+                Lets this doctor keep their own production figures on a page
+                only they can open. No one else, including admins, can see
+                what they enter.
+              </span>
+            </span>
+          </label>
+        </div>
+      </fieldset>
+
       {error ? (
         <p
           role="alert"
@@ -280,7 +347,8 @@ function DoctorForm({
   );
 }
 
-export function DoctorRoster({ doctors, years }: DoctorRosterProps) {
+export function DoctorRoster({ doctors, years, logins }: DoctorRosterProps) {
+  const loginName = new Map(logins.map((login) => [login.userId, login.name]));
   const router = useRouter();
   // "new" while adding, a doctor id while editing, null when closed.
   const [editing, setEditing] = useState<string | null>(null);
@@ -348,6 +416,7 @@ export function DoctorRoster({ doctors, years }: DoctorRosterProps) {
             key={doctor.id}
             doctor={doctor}
             years={years}
+            logins={logins}
             nextOrder={nextOrder}
             onDone={closeForm}
           />
@@ -377,6 +446,13 @@ export function DoctorRoster({ doctors, years }: DoctorRosterProps) {
                   })
                   .join(" · ")}
               </p>
+              <p className="mt-1 text-sm text-muted">
+                {doctor.linkedUserId
+                  ? `Login: ${loginName.get(doctor.linkedUserId) ?? "former user"} · My numbers ${
+                      doctor.personalTrackingEnabled ? "on" : "off"
+                    }`
+                  : "No login linked"}
+              </p>
             </div>
             <div className="flex shrink-0 gap-2">
               <button
@@ -405,7 +481,12 @@ export function DoctorRoster({ doctors, years }: DoctorRosterProps) {
       )}
 
       {editing === "new" ? (
-        <DoctorForm years={years} nextOrder={nextOrder} onDone={closeForm} />
+        <DoctorForm
+          years={years}
+          logins={logins}
+          nextOrder={nextOrder}
+          onDone={closeForm}
+        />
       ) : (
         <button
           type="button"

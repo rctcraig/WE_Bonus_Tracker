@@ -269,7 +269,14 @@ describe("Admin roster and month close", () => {
   it("lists doctors with usual week, range and contract days", () => {
     const shown = text(
       renderToStaticMarkup(
-        <DoctorRoster doctors={doctors} years={[2026, 2027]} />,
+        <DoctorRoster
+          doctors={[
+            { ...doctors[0], linkedUserId: "u1", personalTrackingEnabled: true },
+            ...doctors.slice(1),
+          ]}
+          years={[2026, 2027]}
+          logins={[{ userId: "u1", name: "Alpha Login (Admin)" }]}
+        />,
       ),
     );
 
@@ -278,6 +285,8 @@ describe("Admin roster and month close", () => {
     expect(shown).toContain("2026: no contract days set · 2027: 200 days");
     expect(shown).toContain("Mon, Tue, Wed, Thu ½, Fri");
     expect(shown).toContain("Last day Dec 10, 2026");
+    expect(shown).toContain("Login: Alpha Login (Admin) · My numbers on");
+    expect(shown).toContain("No login linked");
     expect(shown).toContain("Add doctor");
   });
 

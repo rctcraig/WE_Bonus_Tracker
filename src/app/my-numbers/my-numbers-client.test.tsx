@@ -1,0 +1,87 @@
+// Static render of the My numbers entry screen: what a doctor sees on first
+// paint. No browser, so this does not cover typing or saving.
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: () => undefined, refresh: () => undefined }),
+}));
+vi.mock("@/app/my-numbers/actions", () => ({
+  saveMyMonth: async () => ({ ok: true, message: "" }),
+  saveMyGoals: async () => ({ ok: true, message: "" }),
+  deleteAllMyNumbers: async () => ({ ok: true, message: "" }),
+}));
+
+import { MyNumbersClient } from "@/app/my-numbers/my-numbers-client";
+
+const base = {
+  year: "2027",
+  month: "2027-01",
+  monthOptions: [
+    { month: "2027-01", label: "January" },
+    { month: "2027-02", label: "February" },
+  ],
+  days: [
+    { date: "2027-01-04", amount: 9500, attendance: "Worked" },
+    { date: "2027-01-05", amount: 4200.5, attendance: "Worked a half day" },
+    { date: "2027-01-06", attendance: "Scheduled" },
+    { date: "2027-01-07" },
+  ],
+};
+
+function text(html: string) {
+  return html
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&#x27;/g, "'")
+    .replace(/\s+/g, " ");
+}
+
+describe("MyNumbersClient", () => {
+  it("shows each day with its attendance hint and the figures on record", () => {
+    const html = renderToStaticMarkup(
+      <MyNumbersClient
+        {...base}
+        monthTotal={181000}
+        goals={{ staffGoal: 2148528, masterGoal: 2258821 }}
+        showMasterGoal
+      />,
+    );
+    const shown = text(html);
+
+    expect(shown).toContain("Mon, Jan 4 Worked");
+    expect(shown).toContain("Tue, Jan 5 Worked a half day");
+    expect(shown).toContain("Wed, Jan 6 Scheduled");
+    expect(html).toMatch(/id="my-day-2027-01-04"[^>]*value="9500"/);
+    expect(html).toMatch(/id="my-day-2027-01-07"[^>]*value=""/);
+    // The running total of the daily figures, and how many are filled in.
+    expect(shown).toContain("$13,701 2 days entered");
+    expect(html).toContain('value="181000"');
+    expect(shown).toContain("Staff budget basis");
+    expect(shown).toContain("Master budget basis");
+    expect(html).toContain('value="2258821"');
+  });
+
+  it("says plainly who can see the figures, including the one limit", () => {
+    const shown = text(
+      renderToStaticMarkup(<MyNumbersClient {...base} showMasterGoal />),
+    );
+
+    expect(shown).toContain("Only you.");
+    expect(shown).toContain("never appears in exports, the change log or notifications");
+    expect(shown).toContain(
+      "whoever administers the practice's database account could read the stored figures directly",
+    );
+    expect(shown).toContain("Remove all my numbers");
+  });
+
+  it("offers a single goal to a login that cannot see the master budget", () => {
+    const shown = text(
+      renderToStaticMarkup(
+        <MyNumbersClient {...base} showMasterGoal={false} />,
+      ),
+    );
+
+    expect(shown).toContain("Annual goal");
+    expect(shown).not.toContain("Master budget basis");
+  });
+});

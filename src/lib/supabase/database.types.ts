@@ -201,6 +201,7 @@ export type Database = {
           usual_thu: number;
           usual_fri: number;
           user_id: string | null;
+          personal_tracking_enabled: boolean;
           created_at: string;
           updated_at: string;
         };
@@ -218,10 +219,71 @@ export type Database = {
           usual_thu?: number;
           usual_fri?: number;
           user_id?: string | null;
+          personal_tracking_enabled?: boolean;
           created_at?: string;
           updated_at?: string;
         };
         Update: Partial<Database["public"]["Tables"]["doctors"]["Insert"]>;
+        Relationships: [];
+      };
+      private_daily_production: {
+        Row: {
+          user_id: string;
+          work_date: string;
+          amount: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          work_date: string;
+          amount: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["private_daily_production"]["Insert"]
+        >;
+        Relationships: [];
+      };
+      private_monthly_production: {
+        Row: {
+          user_id: string;
+          month: string;
+          amount: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          month: string;
+          amount: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["private_monthly_production"]["Insert"]
+        >;
+        Relationships: [];
+      };
+      private_goals: {
+        Row: {
+          user_id: string;
+          year: number;
+          staff_goal: number | null;
+          master_goal: number | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          user_id: string;
+          year: number;
+          staff_goal?: number | null;
+          master_goal?: number | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<Database["public"]["Tables"]["private_goals"]["Insert"]>;
         Relationships: [];
       };
       doctor_contracts: {

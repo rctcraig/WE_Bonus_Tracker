@@ -247,6 +247,10 @@ export default async function AdminPage() {
         <DoctorRoster
           doctors={doctors}
           years={[practiceYear, practiceYear + 1]}
+          logins={profiles.map((profile) => ({
+            userId: profile.user_id,
+            name: `${profile.full_name} (${roleLabels[profile.role]})`,
+          }))}
         />
       </section>
 

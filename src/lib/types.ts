@@ -70,6 +70,10 @@ export type Doctor = {
   ];
   // Contracted days keyed by year, e.g. { "2027": 200 }.
   contractedDays: Record<string, number>;
+  // The login this doctor signs in with, if one is linked.
+  linkedUserId?: string;
+  // Whether that login may keep private production figures ("My numbers").
+  personalTrackingEnabled?: boolean;
 };
 
 export type DoctorDay = {
