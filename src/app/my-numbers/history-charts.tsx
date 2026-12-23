@@ -558,8 +558,8 @@ type MonthBarsChartProps = {
   previous: Series;
   // The average doctor's figure by month, where one can be shown.
   team?: Series;
-  // The calendar month (0-11) whose figure is a running total, if any.
-  inProgressIndex?: number;
+  // Calendar months (0-11) whose figure is the doctor's own, not S1P's final.
+  notFinal?: number[];
   // A level worth comparing every month with, e.g. last year's average month.
   reference?: { label: string; amount: number };
 };
@@ -570,7 +570,7 @@ export function MonthBarsChart({
   current,
   previous,
   team,
-  inProgressIndex,
+  notFinal = [],
   reference,
 }: MonthBarsChartProps) {
   const { ref, width } = useWidth();
@@ -604,6 +604,7 @@ export function MonthBarsChart({
       <Legend>
         <LegendItem kind="bar" color={COLOR.current}>
           {year}
+          {notFinal.length > 0 ? " (lighter: my own figure, not final)" : ""}
         </LegendItem>
         {hasPrevious ? (
           <LegendItem kind="tick" color={COLOR.ink}>
@@ -658,7 +659,7 @@ export function MonthBarsChart({
                 key={index}
                 d={`M${left},${baseline}V${topY + radius}Q${left},${topY} ${left + radius},${topY}H${left + barWidth - radius}Q${left + barWidth},${topY} ${left + barWidth},${topY + radius}V${baseline}Z`}
                 fill={COLOR.current}
-                opacity={index === inProgressIndex ? 0.45 : 1}
+                opacity={notFinal.includes(index) ? 0.45 : 1}
               />
             );
           })}
@@ -709,7 +710,7 @@ export function MonthBarsChart({
                       kind: "bar" as const,
                       color: COLOR.current,
                       label:
-                        active === inProgressIndex ? `${year} so far` : year,
+                        notFinal.includes(active) ? `${year}, not final` : year,
                       value: money(activeCurrent),
                     },
                   ]
@@ -726,7 +727,7 @@ export function MonthBarsChart({
                 : []),
               ...(activeCurrent !== undefined &&
               activePrevious !== undefined &&
-              active !== inProgressIndex
+              !notFinal.includes(active)
                 ? [
                     {
                       label: "Change",

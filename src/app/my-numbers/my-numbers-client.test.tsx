@@ -97,7 +97,7 @@ describe("MyNumbersClient", () => {
     );
 
     expect(withFinal).toContain(
-      "S1P's final figure for this month is $181,450 . That is the figure the page uses.",
+      "S1P's final figure for this month is $181,450 . That is the figure the page uses; what is entered here no longer counts for this month.",
     );
     expect(withFinal).toContain(
       "For reference, 2026: $1,790,000 over 12 months.",
@@ -108,6 +108,11 @@ describe("MyNumbersClient", () => {
     );
 
     expect(without).not.toContain("That is the figure the page uses");
+    // Either way the page says entering is optional and what it is for.
+    expect(without).toContain("Optional. Track a month as it goes");
+    expect(without).toContain(
+      "they never count toward your totals, comparisons or marks: only S1P's final figure does",
+    );
     expect(without).not.toContain("For reference");
   });
 

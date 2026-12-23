@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   buildMyMonths,
   entryDatesForMonth,
-  finishedFigures,
   goalForMonth,
   summarizeMyYear,
   type MyMonthInput,
@@ -86,8 +85,10 @@ describe("buildMyMonths", () => {
 });
 
 describe("summarizeMyYear", () => {
+  // S1P's official figures for January and March; February is not in yet.
   const rows = buildMyMonths(
     months,
+    [],
     [],
     [
       { month: "2027-01", amount: 176_000 },
@@ -127,7 +128,7 @@ describe("summarizeMyYear", () => {
   });
 
   it("measures the goal only through the latest month entered", () => {
-    const januaryOnly = buildMyMonths(months, [], [
+    const januaryOnly = buildMyMonths(months, [], [], [
       { month: "2027-01", amount: 176_000 },
     ]);
     const year = summarizeMyYear(januaryOnly, { staffGoal: 1_750_000 });
@@ -141,6 +142,7 @@ describe("summarizeMyYear", () => {
   it("uses the staff goal's shape for the master basis when master goals are incomplete", () => {
     const partial = buildMyMonths(
       [months[0], { ...months[1], masterGoal: undefined }, months[2]],
+      [],
       [],
       [{ month: "2027-01", amount: 176_000 }],
     );
@@ -162,62 +164,71 @@ describe("summarizeMyYear", () => {
   });
 });
 
-describe("official figures and months in progress", () => {
+describe("official figures and a doctor's own figures", () => {
   it("uses S1P's final figure ahead of anything the doctor entered", () => {
     const [january] = buildMyMonths(
       months,
       [{ date: "2027-01-04", amount: 10_000 }],
       [{ month: "2027-01", amount: 176_000 }],
       [{ month: "2027-01", amount: 181_450 }],
-      "2027-01",
     );
 
     expect(january.myProduction).toBe(181_450);
     expect(january.source).toBe("official");
-    expect(january.inProgress).toBe(false);
+    expect(january.final).toBe(true);
     // The daily figures are still counted as entered.
     expect(january.dailyDaysEntered).toBe(1);
   });
 
-  it("treats the current month on daily figures as still running", () => {
+  it("never counts what a doctor enters toward the year", () => {
+    // January is final. February has the doctor's own month total and March
+    // their daily figures; neither has an official figure.
     const rows = buildMyMonths(
       months,
       [
-        { date: "2027-01-04", amount: 10_000 },
-        { date: "2027-02-01", amount: 9_000 },
+        { date: "2027-03-01", amount: 9_000 },
+        { date: "2027-03-02", amount: 11_000 },
       ],
-      [],
-      [],
-      "2027-02",
+      [{ month: "2027-02", amount: 150_000 }],
+      [{ month: "2027-01", amount: 176_000 }],
     );
 
-    // January is over, so its daily figures stand as the month.
-    expect(rows[0].inProgress).toBe(false);
-    expect(rows[1].inProgress).toBe(true);
+    expect(rows.map((row) => row.final)).toEqual([true, false, false]);
+    // The doctor still sees their own figures on each month's row.
+    expect(rows[1].myProduction).toBe(150_000);
+    expect(rows[2].myProduction).toBe(20_000);
 
     const year = summarizeMyYear(rows, { staffGoal: 1_750_000 });
 
-    // February is reported beside the year, not inside it, and the goal is
-    // measured through January only.
-    expect(year.production).toBe(10_000);
+    expect(year.production).toBe(176_000);
     expect(year.monthsEntered).toBe(1);
     expect(year.throughLabel).toBe("January");
     expect(year.throughMonth).toBe("2027-01");
-    expect(year.inProgress).toEqual({ label: "February", production: 9_000 });
+    expect(year.notFinal).toEqual({
+      label: "February and March",
+      production: 170_000,
+    });
+    // The goal is measured through January, the last final month.
     expect(year.staffGoal?.goalToDate).toBeCloseTo(750_000, 6);
+    expect(year.staffGoal?.variance).toBeCloseTo(176_000 - 750_000, 6);
+    // Per day and share of the group use the final month only too.
+    expect(year.myDays).toBe(16);
+    expect(year.myPerDay).toBe(11_000);
+    expect(year.shareOfGroup).toBeCloseTo((176_000 / 800_000) * 100, 10);
   });
 
-  it("counts a month total for the current month as a finished month", () => {
+  it("has no year to report on a doctor's own figures alone", () => {
     const rows = buildMyMonths(
       months,
+      [{ date: "2027-01-04", amount: 10_000 }],
       [],
-      [{ month: "2027-02", amount: 150_000 }],
-      [],
-      "2027-02",
     );
+    const year = summarizeMyYear(rows, { staffGoal: 1_750_000 });
 
-    expect(rows[1].inProgress).toBe(false);
-    expect(summarizeMyYear(rows, undefined).inProgress).toBeUndefined();
+    expect(year.production).toBe(0);
+    expect(year.monthsEntered).toBe(0);
+    expect(year.myPerDay).toBeUndefined();
+    expect(year.notFinal).toEqual({ label: "January", production: 10_000 });
   });
 
   it("spreads a goal evenly over a year the practice has no goals for", () => {
@@ -244,32 +255,6 @@ describe("goalForMonth", () => {
   it("is undefined without a goal or for a month outside the year", () => {
     expect(goalForMonth(rows, "2027-02", undefined)).toBeUndefined();
     expect(goalForMonth(rows, "2028-02", 1_000_000)).toBeUndefined();
-  });
-});
-
-describe("finishedFigures", () => {
-  it("takes the official figure, then the month total, then finished daily sums", () => {
-    const figures = finishedFigures(
-      [{ month: "2026-11", amount: 150_000 }],
-      [
-        { month: "2026-11", amount: 149_000 },
-        { month: "2026-12", amount: 140_000 },
-      ],
-      [
-        { date: "2026-10-05", amount: 9_000 },
-        { date: "2026-10-06", amount: 8_000 },
-        { date: "2026-12-01", amount: 7_000 },
-        // The current month's daily figures are a running total, not a month.
-        { date: "2027-01-04", amount: 6_000 },
-      ],
-      "2027-01",
-    );
-
-    expect(figures).toEqual([
-      { month: "2026-10", amount: 17_000 },
-      { month: "2026-11", amount: 150_000 },
-      { month: "2026-12", amount: 140_000 },
-    ]);
   });
 });
 

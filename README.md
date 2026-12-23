@@ -155,11 +155,13 @@ the group's. It is built on two kinds of figures.
 - **Official monthly figures.** Each doctor's adjusted production for the month
   from S1P's Doctor Production report (Acumen, Show Data set to Proforma). An
   admin enters these once a month is final, in Admin > Doctor production.
-- **What the doctor enters.** A figure per day, their own month total from
-  their scorecard, and annual personal goals on each budget's basis. These
-  track a month while it is running. The official figure replaces them for
-  that month once it is in; before that the doctor's month total is used, then
-  the sum of their daily figures.
+- **What the doctor enters (optional).** A figure per day, their own month
+  total from their scorecard, and annual personal goals on each budget's basis.
+  Daily figures and month totals are a tracking tool for the month in play:
+  they show what it takes to finish the month on target. They never count
+  toward the year's total, goal progress, comparisons, records or marks. Only
+  the official figure does, so a doctor who skips days, or never enters
+  anything, still gets the full page once the admin enters the month.
 
 Switching it on: in Admin > Doctors, link the doctor to their login and tick
 "My numbers". It works for any role, so an admin who is also a doctor can link
@@ -187,10 +189,9 @@ What the page shows, all measured against the doctor's own history:
   year marked on it. Both answer to the pointer and the arrow keys.
 - **Month by month and year by year tables.**
 
-A month still running on daily figures alone is reported beside the year's
-total, not inside it, and is left out of every comparison until it is over, so
-a part month never reads as a bad one. The calculations are in
-`src/lib/my-history.ts` and `src/lib/my-numbers.ts`.
+A month with no official figure yet shows what the doctor has entered, marked
+as not final, beside the year's total rather than inside it. The calculations
+are in `src/lib/my-history.ts` and `src/lib/my-numbers.ts`.
 
 ### Entering official figures
 
