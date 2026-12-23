@@ -14,6 +14,9 @@ export type PrivateNumbers = {
   goals?: { staffGoal?: number; masterGoal?: number };
 };
 
+// Daily figures for the year and the one before it (enough to compare a month
+// with the same month a year earlier), month totals for every year, and the
+// year's goals.
 export async function getMyPrivateNumbers(
   userId: string,
   year: string,
@@ -24,15 +27,13 @@ export async function getMyPrivateNumbers(
       .from("private_daily_production")
       .select("work_date,amount")
       .eq("user_id", userId)
-      .gte("work_date", `${year}-01-01`)
+      .gte("work_date", `${Number(year) - 1}-01-01`)
       .lte("work_date", `${year}-12-31`)
       .order("work_date", { ascending: true }),
     supabase
       .from("private_monthly_production")
       .select("month,amount")
       .eq("user_id", userId)
-      .gte("month", `${year}-01-01`)
-      .lte("month", `${year}-12-01`)
       .order("month", { ascending: true }),
     supabase
       .from("private_goals")

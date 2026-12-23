@@ -149,34 +149,86 @@ applied before this version is deployed.
 
 ## My Numbers
 
-A doctor can keep their own production figures privately, next to the group's.
+A doctor's own production page: their figures against their own record, next to
+the group's. It is built on two kinds of figures.
 
-- **Switching it on.** In Admin > Doctors, link the doctor to their login and
-  tick "My numbers". It works for any role, so an admin who is also a doctor
-  can link their own login. A "My numbers" page then appears in their menu.
-- **What they enter.** A figure per day, a month total from their scorecard
-  (which then takes the place of that month's daily figures), and annual
-  personal goals on each budget's basis.
-- **What they see.** Their production, per day worked against the group's per
-  doctor-day, their share of group production, days against contract, and
-  progress against their goals.
+- **Official monthly figures.** Each doctor's adjusted production for the month
+  from S1P's Doctor Production report (Acumen, Show Data set to Proforma). An
+  admin enters these once a month is final, in Admin > Doctor production.
+- **What the doctor enters.** A figure per day, their own month total from
+  their scorecard, and annual personal goals on each budget's basis. These
+  track a month while it is running. The official figure replaces them for
+  that month once it is in; before that the doctor's month total is used, then
+  the sum of their daily figures.
 
-Privacy is enforced by the database, not by the screens:
+Switching it on: in Admin > Doctors, link the doctor to their login and tick
+"My numbers". It works for any role, so an admin who is also a doctor can link
+their own login. A "My numbers" page then appears in their menu.
 
-- The figures live in `private_daily_production`, `private_monthly_production`
-  and `private_goals`, keyed by the login that entered them. Relinking a roster
-  record to another login cannot hand them over.
-- Row level security returns a user only their own rows, and only while My
-  numbers is switched on for them.
-- The service-role key is revoked from these tables, so server code can reach
-  them only through the signed-in user's session (`src/lib/private-numbers.ts`
-  and `src/app/my-numbers/actions.ts`). Nothing writes them to the audit log,
+What the page shows, all measured against the doctor's own history:
+
+- **Latest month.** The most recent finished month, with what stands out: best
+  month on record, best of that calendar month, the change on the same month
+  last year, the current run of months ahead of last year, and the last twelve
+  months against the twelve before.
+- **Year cards.** Production to date; the change on last year over the months
+  both years have a figure for; where the year is on pace to finish; progress
+  against the personal goal with the monthly figure needed from here; per day
+  worked against the group; days against contract.
+- **The month in play.** For the current month, the figures worth beating
+  (the same month last year, the best of that calendar month, the average of
+  the last twelve months, the month's share of the goal, the best month on
+  record) with progress toward each from the daily figures entered so far.
+- **Marks for the year.** Three in a row, winning record, record month,
+  million mark, past last year, on goal pace: each earned or not, with what is
+  left to do, plus the round numbers the running total has passed.
+- **Charts.** The running total ahead of or behind the same point last year
+  (and behind or ahead of goal pace), and each month with the same month last
+  year marked on it. Both answer to the pointer and the arrow keys.
+- **Month by month and year by year tables.**
+
+A month still running on daily figures alone is reported beside the year's
+total, not inside it, and is left out of every comparison until it is over, so
+a part month never reads as a bad one. The calculations are in
+`src/lib/my-history.ts` and `src/lib/my-numbers.ts`.
+
+### Entering official figures
+
+Admin > Doctor production (admins only) is a grid of doctors by months for a
+year. Type a figure per doctor, or copy one doctor's row from the report and
+paste it into the first month it covers. Months that have not happened yet are
+locked. The grid totals the doctors for each month and sets that against S1P's
+official practice total where the tracker has one; they normally agree within
+about half a percent, and a gap over 2% is flagged. A doctor who has left needs
+a roster record with a last day for their months to be entered.
+
+### Who can see what
+
+Enforced by the database, not by the screens:
+
+- **What a doctor enters** lives in `private_daily_production`,
+  `private_monthly_production` and `private_goals`, keyed by the login that
+  entered them. Relinking a roster record to another login cannot hand them
+  over. Row level security returns a user only their own rows, and only while
+  My numbers is switched on for them. The service-role key is revoked from
+  these tables, so server code can reach them only through the signed-in
+  user's session (`src/lib/private-numbers.ts` and
+  `src/app/my-numbers/actions.ts`). Nothing writes them to the audit log,
   exports or notifications.
-- The remaining limit: the database owner can read the tables from the
+- **Official figures** live in `doctor_monthly_production`. Admins can read and
+  write every doctor's; a doctor can read only their own; office managers and
+  other roles can read none. The change log records that figures were saved
+  and for which months, never the figures or whose they were.
+- **The average doctor** figure on My numbers is the mean of the doctors'
+  official figures for a month, shown only when at least three doctors have
+  one, so no doctor can work out another's figure from it. There is no ranking
+  or leaderboard.
+- The remaining limit: the database owner can read every table from the
   Supabase SQL console. The page tells doctors this.
 
-Existing databases need `supabase/migrations/0005_private_numbers.sql` applied
-before this version is deployed.
+Existing databases need `supabase/migrations/0005_private_numbers.sql` and
+`supabase/migrations/0007_doctor_production.sql` applied before this version is
+deployed.
 
 ## Days and Productivity
 

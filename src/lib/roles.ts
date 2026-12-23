@@ -34,6 +34,12 @@ export function canViewMasterGoal(role: Role) {
   return role === "admin" || role === "manager" || role === "doctor";
 }
 
+// Each doctor's official monthly production (from S1P's report) is entered and
+// seen by admins only; mirrors the policies on doctor_monthly_production.
+export function canManageDoctorProduction(role: Role) {
+  return role === "admin";
+}
+
 export function assignableRolesFor(role: Role): Role[] {
   if (role === "admin") {
     return ["manager", "doctor", "leadership", "staff"];

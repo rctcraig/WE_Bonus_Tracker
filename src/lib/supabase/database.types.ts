@@ -270,6 +270,30 @@ export type Database = {
         >;
         Relationships: [];
       };
+      doctor_monthly_production: {
+        Row: {
+          doctor_id: string;
+          practice_id: string;
+          month: string;
+          amount: number;
+          entered_by: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          doctor_id: string;
+          practice_id: string;
+          month: string;
+          amount: number;
+          entered_by?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: Partial<
+          Database["public"]["Tables"]["doctor_monthly_production"]["Insert"]
+        >;
+        Relationships: [];
+      };
       private_daily_production: {
         Row: {
           user_id: string;

@@ -295,6 +295,23 @@ export async function deleteDoctor(doctorId: string) {
     };
   }
 
+  // The same goes for their official production history.
+  const { count: productionCount, error: productionError } = await supabase
+    .from("doctor_monthly_production")
+    .select("doctor_id", { count: "exact", head: true })
+    .eq("doctor_id", doctorId);
+
+  if (productionError) {
+    return { ok: false, message: productionError.message };
+  }
+
+  if ((productionCount ?? 0) > 0) {
+    return {
+      ok: false,
+      message: `${doctor.short_name} has monthly production on record. Set a last day instead of removing them.`,
+    };
+  }
+
   const { error } = await supabase
     .from("doctors")
     .delete()

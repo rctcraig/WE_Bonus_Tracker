@@ -168,18 +168,24 @@ export function buildQuarters(goals: MonthlyGoal[]): Quarter[] {
     });
 }
 
-function currentPracticeMonth() {
-  // The practice is in Wichita (US Central). Resolve the month in that timezone
+// Today's date at the practice, "YYYY-MM-DD".
+export function currentPracticeDate() {
+  // The practice is in Wichita (US Central). Resolve the date in that timezone
   // so the active month doesn't flip hours early under UTC.
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: "America/Chicago",
     year: "numeric",
     month: "2-digit",
+    day: "2-digit",
   }).formatToParts(new Date());
-  const year = parts.find((part) => part.type === "year")?.value ?? "";
-  const month = parts.find((part) => part.type === "month")?.value ?? "";
+  const part = (type: string) =>
+    parts.find((candidate) => candidate.type === type)?.value ?? "";
 
-  return `${year}-${month}`;
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export function currentPracticeMonth() {
+  return currentPracticeDate().slice(0, 7);
 }
 
 export function getActiveMonth(goals: MonthlyGoal[]) {
