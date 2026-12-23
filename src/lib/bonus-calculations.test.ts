@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   adjustedProduction,
+  monthBonusLevel,
   nextTierForPercent,
   summarizeDriveForNine,
   summarizeMonth,
@@ -205,5 +206,75 @@ describe("summarizeDriveForNine", () => {
     );
 
     expect(result.shortLabel).toBe("Not active");
+  });
+});
+
+describe("monthBonusLevel", () => {
+  const month = (actual: number, overrides: Partial<MonthlyGoal> = {}) => {
+    const monthGoal = goal({ month: "2026-05", closed: true, ...overrides });
+
+    return {
+      actual,
+      pctOfGoal: (actual / monthGoal.staffGoal) * 100,
+      goal: monthGoal,
+    };
+  };
+
+  it("names the tier a finished month reached", () => {
+    expect(monthBonusLevel(month(104_500), tiers, "2026-12")).toEqual({
+      state: "reached",
+      tier: { thresholdPct: 103, amount: 150 },
+      final: true,
+    });
+    expect(monthBonusLevel(month(97_000), tiers, "2026-12")).toMatchObject({
+      state: "reached",
+      tier: { thresholdPct: 97, amount: 50 },
+    });
+    expect(monthBonusLevel(month(130_000), tiers, "2026-12")).toMatchObject({
+      tier: { thresholdPct: 109, amount: 500 },
+    });
+  });
+
+  it("says how far short a month was of the lowest tier", () => {
+    expect(monthBonusLevel(month(92_500), tiers, "2026-12")).toEqual({
+      state: "missed",
+      lowestTier: { thresholdPct: 97, amount: 50 },
+      shortBy: 4_500,
+      final: true,
+    });
+  });
+
+  it("marks a month that has ended but is not closed as not final", () => {
+    const open = month(101_000, { closed: false });
+
+    expect(monthBonusLevel(open, tiers, "2026-06")).toMatchObject({
+      state: "reached",
+      tier: { thresholdPct: 100, amount: 125 },
+      final: false,
+    });
+  });
+
+  it("does not judge the month in progress or a month with nothing recorded", () => {
+    expect(
+      monthBonusLevel(month(60_000, { closed: false }), tiers, "2026-05"),
+    ).toEqual({ state: "in-progress" });
+    expect(
+      monthBonusLevel(month(0, { closed: false }), tiers, "2026-05"),
+    ).toEqual({ state: "none" });
+    expect(
+      monthBonusLevel(month(0, { month: "2027-03", closed: false }), tiers, "2026-12"),
+    ).toEqual({ state: "none" });
+    expect(monthBonusLevel(month(0), tiers, "2026-12")).toEqual({
+      state: "none",
+    });
+  });
+
+  it("has no level to name when no tiers are set up", () => {
+    expect(monthBonusLevel(month(120_000), [], "2026-12")).toEqual({
+      state: "missed",
+      lowestTier: undefined,
+      shortBy: undefined,
+      final: true,
+    });
   });
 });

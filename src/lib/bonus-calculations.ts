@@ -156,6 +156,54 @@ export function nextTierForPercent(tiers: BonusTier[], pct: number) {
     .sort((a, b) => a.thresholdPct - b.thresholdPct)[0];
 }
 
+// Where one month landed on the bonus tiers. The bonus itself is paid on the
+// quarter; this is the level a month reached on its own, which is what people
+// mean by "did we hit the bonus number in March".
+export type MonthBonusLevel =
+  // final is false for a month that has ended but is not closed yet, so its
+  // figure can still move when S1P's official number arrives.
+  | { state: "reached"; tier: BonusTier; final: boolean }
+  // shortBy is the production the month was short of the lowest tier.
+  | { state: "missed"; shortBy?: number; lowestTier?: BonusTier; final: boolean }
+  | { state: "in-progress" }
+  | { state: "none" };
+
+export function monthBonusLevel(
+  summary: { actual: number; pctOfGoal: number; goal: MonthlyGoal },
+  tiers: BonusTier[],
+  // The calendar month today, "YYYY-MM".
+  currentMonth: string,
+): MonthBonusLevel {
+  const { goal } = summary;
+
+  if (!goal.closed && goal.month >= currentMonth) {
+    return summary.actual > 0 ? { state: "in-progress" } : { state: "none" };
+  }
+
+  if (!(summary.actual > 0) || !(goal.staffGoal > 0)) {
+    return { state: "none" };
+  }
+
+  const tier = tierForPercent(tiers, summary.pctOfGoal);
+
+  if (tier) {
+    return { state: "reached", tier, final: goal.closed };
+  }
+
+  const lowestTier = [...tiers].sort(
+    (a, b) => a.thresholdPct - b.thresholdPct,
+  )[0];
+
+  return {
+    state: "missed",
+    lowestTier,
+    shortBy: lowestTier
+      ? goal.staffGoal * (lowestTier.thresholdPct / 100) - summary.actual
+      : undefined,
+    final: goal.closed,
+  };
+}
+
 export function summarizeQuarterFromData(
   quarter: Quarter,
   goals: MonthlyGoal[],
