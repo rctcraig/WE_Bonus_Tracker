@@ -3,8 +3,10 @@ import {
   ScrollText,
   ShieldCheck,
   Stethoscope,
+  Table2,
   Users,
 } from "lucide-react";
+import Link from "next/link";
 import { redirect } from "next/navigation";
 import { DoctorRoster } from "@/app/admin/doctor-roster";
 import { InviteForm } from "@/app/admin/invite-form";
@@ -13,7 +15,12 @@ import { MetricCard } from "@/components/metric-card";
 import { StatusBadge } from "@/components/status-badge";
 import { requireCurrentProfile } from "@/lib/auth";
 import { getDoctorRoster } from "@/lib/doctors";
-import { assignableRolesFor, canInvite, roleLabels } from "@/lib/roles";
+import {
+  assignableRolesFor,
+  canInvite,
+  canManageDoctorProduction,
+  roleLabels,
+} from "@/lib/roles";
 import { getSupabaseAdminClient } from "@/lib/supabase/admin";
 import type { Role } from "@/lib/types";
 
@@ -58,6 +65,7 @@ const auditEventLabels: Record<string, string> = {
   doctor_added: "Doctor added",
   doctor_saved: "Doctor saved",
   doctor_removed: "Doctor removed",
+  doctor_production_saved: "Doctor production saved",
   production_entry_deleted: "Production deleted",
   profitability_status_set: "Profitability set",
   drive_for_nine_created: "Drive for Nine created",
@@ -75,6 +83,12 @@ function auditEventDetail(event: AuditEventRow) {
   if (payload && !Array.isArray(payload)) {
     if (typeof payload.month === "string") {
       parts.push(payload.month);
+    } else if (Array.isArray(payload.months) && payload.months.length > 0) {
+      parts.push(
+        payload.months.length === 1
+          ? String(payload.months[0])
+          : `${payload.months.length} months of ${String(payload.year)}`,
+      );
     } else if (typeof payload.year === "number") {
       parts.push(String(payload.year));
     } else if (typeof payload.doctor === "string") {
@@ -256,6 +270,30 @@ export default async function AdminPage() {
           }))}
         />
       </section>
+
+      {canManageDoctorProduction(currentProfile.role) ? (
+        <section className="rounded-lg border border-line bg-panel p-5 shadow-sm">
+          <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-lg font-semibold text-ink">
+                Doctor production
+              </h2>
+              <p className="mt-1 max-w-2xl text-sm text-muted">
+                Enter each doctor&apos;s monthly production once S1P&apos;s
+                figures are final. It feeds My numbers for the doctors who
+                have it switched on. Admins only.
+              </p>
+            </div>
+            <Link
+              href="/admin/doctor-production"
+              className="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg bg-ink px-4 text-sm font-semibold text-white shadow-sm transition hover:bg-[#3a332b]"
+            >
+              <Table2 className="h-4 w-4" aria-hidden="true" />
+              Enter monthly figures
+            </Link>
+          </div>
+        </section>
+      ) : null}
 
       <section className="rounded-lg border border-line bg-panel shadow-sm">
         <div className="border-b border-line p-5">

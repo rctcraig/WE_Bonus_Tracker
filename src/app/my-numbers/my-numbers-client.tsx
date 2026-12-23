@@ -22,7 +22,12 @@ type MyNumbersClientProps = {
   monthOptions: { month: string; label: string }[];
   days: MyDayRow[];
   monthTotal?: number;
+  // S1P's final figure for the month, once an admin has entered it. It is the
+  // figure the page uses, whatever is entered here.
+  officialTotal?: number;
   goals?: { staffGoal?: number; masterGoal?: number };
+  // Figures worth having in view when choosing a goal, already worded.
+  goalReference?: string;
   // Whether to offer the second goal; hidden from logins that cannot see the
   // master budget anywhere else.
   showMasterGoal: boolean;
@@ -63,7 +68,9 @@ export function MyNumbersClient({
   monthOptions,
   days,
   monthTotal,
+  officialTotal,
   goals,
+  goalReference,
   showMasterGoal,
 }: MyNumbersClientProps) {
   const router = useRouter();
@@ -131,7 +138,7 @@ export function MyNumbersClient({
   function removeEverything() {
     if (
       !window.confirm(
-        "Remove every private figure and goal you have entered, for all years? This cannot be undone.",
+        "Remove every figure and goal you have entered yourself, for all years? S1P's final figures stay. This cannot be undone.",
       )
     ) {
       return;
@@ -163,9 +170,10 @@ export function MyNumbersClient({
           <div>
             <h2 className="text-lg font-semibold text-ink">Enter my numbers</h2>
             <p className="max-w-2xl text-sm text-muted">
-              Enter a figure for each day you want to track, a single total
-              for the month from your scorecard, or both. When a month total
-              is entered it is the figure used for that month.
+              Track a month as it goes: a figure for each day, a single total
+              from your scorecard, or both. Your own month total is used
+              ahead of the daily figures, and S1P&apos;s final figure replaces
+              both once it is in.
             </p>
           </div>
           <div className="flex gap-2">
@@ -271,6 +279,15 @@ export function MyNumbersClient({
                 Leave blank to use the daily figures.
               </span>
             </label>
+            {officialTotal !== undefined ? (
+              <p className="rounded-lg border border-[#b6d8c4] bg-[#edf7f0] px-3 py-2 text-sm text-success">
+                S1P&apos;s final figure for this month is{" "}
+                <span className="font-mono font-semibold">
+                  {money(officialTotal)}
+                </span>
+                . That is the figure the page uses.
+              </p>
+            ) : null}
             <StatusLine status={monthStatus} />
           </div>
         </div>
@@ -283,6 +300,7 @@ export function MyNumbersClient({
           {showMasterGoal ? "s, on each budget's basis" : ""}. Progress is
           measured along the practice&apos;s monthly goals, so busy months
           carry more of it.
+          {goalReference ? ` For reference, ${goalReference}.` : ""}
         </p>
         <div className="mt-4 flex flex-wrap items-end gap-3">
           <label className="text-sm font-medium text-ink">
@@ -327,14 +345,32 @@ export function MyNumbersClient({
 
       <section className="rounded-lg border border-line bg-panel p-5 shadow-sm">
         <h2 className="text-lg font-semibold text-ink">Who can see this</h2>
-        <p className="mt-1 max-w-3xl text-sm leading-6 text-muted">
-          Only you. What you enter here is stored against your own login. No
-          admin, office manager or other doctor can open it in the tracker,
-          and it never appears in exports, the change log or notifications.
-          One limit you should know about: whoever administers the
-          practice&apos;s database account could read the stored figures
-          directly, outside the tracker.
-        </p>
+        <div className="mt-1 max-w-3xl space-y-2 text-sm leading-6 text-muted">
+          <p>
+            <span className="font-semibold text-ink">
+              What you enter yourself: only you.
+            </span>{" "}
+            Your daily figures, your own month totals and your goals are
+            stored against your own login. No admin, office manager or other
+            doctor can open them in the tracker, and they never appear in
+            exports, the change log or notifications.
+          </p>
+          <p>
+            <span className="font-semibold text-ink">
+              S1P&apos;s final monthly figures: you and the practice admin.
+            </span>{" "}
+            They come from S1P&apos;s doctor production report, and the admin
+            enters them for every doctor. No other doctor, office manager or
+            staff member can see yours. The average doctor figure is a mean
+            across at least three doctors, so it never shows any one
+            doctor&apos;s number.
+          </p>
+          <p>
+            One limit you should know about: whoever administers the
+            practice&apos;s database account could read the stored figures
+            directly, outside the tracker.
+          </p>
+        </div>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <button
             type="button"
@@ -342,7 +378,7 @@ export function MyNumbersClient({
             disabled={isPending}
             className="h-10 rounded-lg border border-[#f3bbb5] bg-panel px-4 text-sm font-semibold text-danger transition hover:bg-[#fff0ee] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            Remove all my numbers
+            Remove what I have entered
           </button>
           <StatusLine status={removeStatus} />
         </div>

@@ -61,17 +61,54 @@ describe("MyNumbersClient", () => {
     expect(html).toContain('value="2258821"');
   });
 
-  it("says plainly who can see the figures, including the one limit", () => {
+  it("says plainly who can see which figures, including the one limit", () => {
     const shown = text(
       renderToStaticMarkup(<MyNumbersClient {...base} showMasterGoal />),
     );
 
-    expect(shown).toContain("Only you.");
-    expect(shown).toContain("never appears in exports, the change log or notifications");
+    // The doctor's own entries stay theirs alone.
+    expect(shown).toContain("What you enter yourself: only you.");
+    expect(shown).toContain(
+      "never appear in exports, the change log or notifications",
+    );
+    // S1P's figures are entered by the admin, who therefore sees them.
+    expect(shown).toContain(
+      "S1P's final monthly figures: you and the practice admin.",
+    );
+    expect(shown).toContain(
+      "No other doctor, office manager or staff member can see yours.",
+    );
     expect(shown).toContain(
       "whoever administers the practice's database account could read the stored figures directly",
     );
-    expect(shown).toContain("Remove all my numbers");
+    expect(shown).toContain("Remove what I have entered");
+  });
+
+  it("points out S1P's final figure once the month has one", () => {
+    const withFinal = text(
+      renderToStaticMarkup(
+        <MyNumbersClient
+          {...base}
+          officialTotal={181450}
+          goalReference="2026: $1,790,000 over 12 months"
+          showMasterGoal
+        />,
+      ),
+    );
+
+    expect(withFinal).toContain(
+      "S1P's final figure for this month is $181,450 . That is the figure the page uses.",
+    );
+    expect(withFinal).toContain(
+      "For reference, 2026: $1,790,000 over 12 months.",
+    );
+
+    const without = text(
+      renderToStaticMarkup(<MyNumbersClient {...base} showMasterGoal />),
+    );
+
+    expect(without).not.toContain("That is the figure the page uses");
+    expect(without).not.toContain("For reference");
   });
 
   it("offers a single goal to a login that cannot see the master budget", () => {

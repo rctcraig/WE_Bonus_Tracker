@@ -1,5 +1,22 @@
 import Link from "next/link";
-import { CalendarCheck, Gauge, Target, UserRound } from "lucide-react";
+import {
+  CalendarCheck,
+  Flag,
+  Gauge,
+  History,
+  Target,
+  UserRound,
+} from "lucide-react";
+import {
+  MonthBarsChart,
+  YearGapChart,
+} from "@/app/my-numbers/history-charts";
+import {
+  MonthInPlay,
+  MonthRecap,
+  YearByYear,
+  YearMarks,
+} from "@/app/my-numbers/insights";
 import {
   MyNumbersClient,
   type MyDayRow,
@@ -12,14 +29,35 @@ import {
   summarizeMonth,
 } from "@/lib/bonus-calculations";
 import { doctorDaysForMonth } from "@/lib/budget-bridge";
-import { getActiveMonth, getPracticeData } from "@/lib/data";
+import { currentPracticeDate, getPracticeData } from "@/lib/data";
 import { doctorPaces } from "@/lib/doctor-pace";
+import {
+  getDoctorProductionForDoctor,
+  getTeamMonthlyAverages,
+} from "@/lib/doctor-production";
 import { getDoctorDaysForDoctor } from "@/lib/doctors";
 import { money, percent } from "@/lib/format";
 import { getMyDoctor } from "@/lib/my-doctor";
 import {
+  amountsByMonth,
+  badgesForYear,
+  cumulativeByMonth,
+  milestones,
+  monthName,
+  monthResults,
+  monthTargets,
+  monthsOfYear,
+  projectYearEnd,
+  recapMonth,
+  trailingTwelve,
+  yearOverYear,
+  yearTotals,
+} from "@/lib/my-history";
+import {
   buildMyMonths,
   entryDatesForMonth,
+  finishedFigures,
+  goalForMonth,
   summarizeMyYear,
 } from "@/lib/my-numbers";
 import { getMyPrivateNumbers } from "@/lib/private-numbers";
@@ -31,8 +69,16 @@ function signedMoney(value: number) {
   return `${value >= 0 ? "+" : "-"}${money(Math.abs(value))}`;
 }
 
+function signedPercent(value: number) {
+  return `${value >= 0 ? "+" : "-"}${percent(Math.abs(value))}`;
+}
+
 function oneDecimal(value: number) {
   return (Math.round(value * 10) / 10).toFixed(1);
+}
+
+function plural(count: number, word: string) {
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
 }
 
 export default async function MyNumbersPage({
@@ -66,37 +112,66 @@ export default async function MyNumbersPage({
   }
 
   const showMasterGoal = canViewMasterGoal(profile.role);
-  const data = await getPracticeData({ includeMasterGoals: showMasterGoal });
   const params = await searchParams;
-  const activeMonth = getActiveMonth(data.monthlyGoals);
+  const today = currentPracticeDate();
+  const currentMonth = today.slice(0, 7);
+  const currentYear = today.slice(0, 4);
+  // The official figures and attendance rows are this user's own roster
+  // record; the team average never carries another doctor's figure.
+  const [data, official, teamAverage] = await Promise.all([
+    getPracticeData({ includeMasterGoals: showMasterGoal }),
+    getDoctorProductionForDoctor(profile.practiceId, myDoctor.id),
+    getTeamMonthlyAverages(profile.practiceId),
+  ]);
   const years = [
-    ...new Set(data.monthlyGoals.map((goal) => goal.month.slice(0, 4))),
+    ...new Set([
+      ...data.monthlyGoals.map((goal) => goal.month.slice(0, 4)),
+      ...official.map((figure) => figure.month.slice(0, 4)),
+      currentYear,
+    ]),
   ].sort();
   const selectedYear =
-    params.year && years.includes(params.year)
-      ? params.year
-      : activeMonth.slice(0, 4);
-  const yearGoals = data.monthlyGoals.filter((goal) =>
-    goal.month.startsWith(selectedYear),
-  );
+    params.year && years.includes(params.year) ? params.year : currentYear;
+  const previousYear = String(Number(selectedYear) - 1);
+  const yearMonths = monthsOfYear(selectedYear);
   const selectedMonth =
-    params.month && yearGoals.some((goal) => goal.month === params.month)
+    params.month && yearMonths.includes(params.month)
       ? params.month
-      : yearGoals.some((goal) => goal.month === activeMonth)
-        ? activeMonth
-        : (yearGoals.at(-1)?.month ?? activeMonth);
-  // The private figures come through this user's own session; the attendance
-  // rows are this user's own roster record.
+      : selectedYear === currentYear
+        ? currentMonth
+        : yearMonths[yearMonths.length - 1];
+  // The private figures come through this user's own session.
   const [privateNumbers, myDays] = await Promise.all([
     getMyPrivateNumbers(profile.userId, selectedYear),
     getDoctorDaysForDoctor(profile.practiceId, myDoctor.id, selectedYear),
   ]);
+  const goalByMonth = new Map(
+    data.monthlyGoals.map((goal) => [goal.month, goal]),
+  );
   const rows = buildMyMonths(
-    yearGoals.map((goal) => {
+    yearMonths.map((month) => {
+      const goal = goalByMonth.get(month);
+      const myMonthDays = myDays
+        .filter((day) => day.date.startsWith(month))
+        .reduce<number>((sum, day) => sum + (day.worked ?? 0), 0);
+
+      // A year from before the tracker has no practice figures to set beside
+      // the doctor's own.
+      if (!goal) {
+        return {
+          month,
+          label: monthName(month),
+          groupProduction: 0,
+          groupDoctorDays: 0,
+          staffGoal: 0,
+          myDays: myMonthDays,
+        };
+      }
+
       const entries = data.productionEntries.filter((entry) =>
-        entry.date.startsWith(goal.month),
+        entry.date.startsWith(month),
       );
-      const plan = getMonthPlanFromData(data.monthPlans, goal.month);
+      const plan = getMonthPlanFromData(data.monthPlans, month);
       const groupDays = doctorDaysForMonth(
         plan,
         entries.map((entry) => entry.date),
@@ -104,19 +179,19 @@ export default async function MyNumbersPage({
       );
 
       return {
-        month: goal.month,
+        month,
         label: goal.label,
         groupProduction: summarizeMonth(goal, plan, entries).actual,
         groupDoctorDays: groupDays.mth + groupDays.friday,
         staffGoal: goal.staffGoal,
         masterGoal: goal.masterGoal,
-        myDays: myDays
-          .filter((day) => day.date.startsWith(goal.month))
-          .reduce<number>((sum, day) => sum + (day.worked ?? 0), 0),
+        myDays: myMonthDays,
       };
     }),
     privateNumbers.daily,
     privateNumbers.monthly,
+    official,
+    currentMonth,
   );
   const summary = summarizeMyYear(rows, privateNumbers.goals);
   const pace = doctorPaces(
@@ -167,15 +242,82 @@ export default async function MyNumbersPage({
       ? summary.myPerDay - summary.groupPerDoctorDay
       : undefined;
 
+  // History: every finished month on record, across all years.
+  const figures = finishedFigures(
+    official,
+    privateNumbers.monthly,
+    privateNumbers.daily,
+    currentMonth,
+  );
+  const officialMonths = new Set(official.map((figure) => figure.month));
+  const figureByMonth = new Map(
+    figures.map((figure) => [figure.month, figure.amount]),
+  );
+  const yearFigures = figures.filter((figure) =>
+    figure.month.startsWith(`${selectedYear}-`),
+  );
+  const comparison = yearOverYear(figures, selectedYear);
+  const totals = yearTotals(figures);
+  const previousTotal = totals.find((row) => row.year === previousYear);
+  const projection = projectYearEnd(figures, selectedYear);
+  const results = new Map(
+    monthResults(figures, selectedYear).map((result) => [result.month, result]),
+  );
+  const marks = milestones(figures, selectedYear);
+  const hasGoalProgress = summary.staffGoal && summary.monthsEntered > 0;
+  const badges = badgesForYear(
+    figures,
+    selectedYear,
+    summary.staffGoal && hasGoalProgress
+      ? { pct: summary.staffGoal.pct, variance: summary.staffGoal.variance }
+      : undefined,
+  );
+  // The latest finished month up to the end of the year on screen, so a new
+  // year opens on the month that has just come in.
+  const latest = figures
+    .filter((figure) => figure.month <= `${selectedYear}-12`)
+    .at(-1);
+  const recap = latest ? recapMonth(figures, latest.month) : undefined;
+  const trailing = latest ? trailingTwelve(figures, latest.month) : undefined;
+  const runningTotals = cumulativeByMonth(figures, selectedYear);
+  const teamByMonth = new Map(
+    teamAverage.map((figure) => [figure.month, figure.amount]),
+  );
+  const annualGoal = privateNumbers.goals?.staffGoal;
+  const monthGoals = yearMonths.map((month) =>
+    goalForMonth(rows, month, annualGoal),
+  );
+  const goalPace =
+    annualGoal !== undefined && monthGoals.every((goal) => goal !== undefined)
+      ? monthGoals.reduce<number[]>(
+          (pace, goal) => [...pace, (pace.at(-1) ?? 0) + (goal ?? 0)],
+          [],
+        )
+      : undefined;
+  const inPlay = selectedYear === currentYear ? currentMonth : undefined;
+  const inPlayRow = rows.find((row) => row.month === inPlay);
+  const showInPlay = inPlayRow !== undefined && inPlayRow.source !== "official";
+  const monthsLeftForGoal =
+    summary.throughMonth === undefined
+      ? 12
+      : 12 - Number(summary.throughMonth.slice(5));
+  const showDays = rows.some(
+    (row) => row.myDays > 0 || row.groupPerDoctorDay !== undefined,
+  );
+  const showCharts =
+    yearFigures.length > 0 ||
+    rows.some((row) => row.myProduction !== undefined) ||
+    previousTotal !== undefined;
+
   return (
     <main className="mx-auto flex max-w-7xl flex-col gap-6 px-4 py-6 sm:px-6 lg:px-8">
       <section className="flex flex-col gap-4 border-b border-line pb-6 lg:flex-row lg:items-end lg:justify-between">
         <div>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <StatusBadge tone="good">Private to you</StatusBadge>
+            <StatusBadge tone="good">Only you see this page</StatusBadge>
             <StatusBadge tone="neutral">{myDoctor.fullName}</StatusBadge>
             {years.length > 1 ? (
-              <span className="inline-flex gap-1">
+              <span className="inline-flex flex-wrap gap-1">
                 {years.map((year) => (
                   <Link
                     key={year}
@@ -196,28 +338,128 @@ export default async function MyNumbersPage({
             My numbers
           </h1>
           <p className="mt-2 max-w-2xl text-sm leading-6 text-muted sm:text-base">
-            Your own production for {selectedYear} next to the group&apos;s.
-            Only you can see this page.
+            {`Your production for ${selectedYear} against your own record: last year, your goal and your best months.`}{" "}
+            No other doctor&apos;s figures appear here, and yours appear on no
+            one else&apos;s page.
           </p>
         </div>
       </section>
 
-      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
+      {recap && latest ? (
+        <MonthRecap
+          recap={recap}
+          official={officialMonths.has(latest.month)}
+          trailing={trailing}
+        />
+      ) : null}
+
+      <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <MetricCard
           title={`My production ${selectedYear}`}
           value={summary.monthsEntered > 0 ? money(summary.production) : "-"}
-          detail={
+          detail={[
             summary.monthsEntered > 0
-              ? `${summary.monthsEntered} ${
-                  summary.monthsEntered === 1 ? "month" : "months"
-                } entered, through ${summary.throughLabel}${
-                  summary.shareOfGroup !== undefined
-                    ? ` · ${percent(summary.shareOfGroup)} of the group`
-                    : ""
-                }`
-              : "Nothing entered yet"
-          }
+              ? `${plural(summary.monthsEntered, "month")}, through ${summary.throughLabel}`
+              : "No finished month yet",
+            summary.shareOfGroup !== undefined
+              ? `${percent(summary.shareOfGroup)} of the group`
+              : undefined,
+            summary.inProgress
+              ? `plus ${money(summary.inProgress.production)} so far in ${summary.inProgress.label}`
+              : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ")}
           icon={<UserRound className="h-4 w-4" aria-hidden="true" />}
+        />
+        <MetricCard
+          title={`Against ${previousYear}`}
+          value={comparison ? signedMoney(comparison.change) : "-"}
+          detail={
+            comparison
+              ? `${
+                  comparison.changePct !== undefined
+                    ? `${signedPercent(comparison.changePct)} over`
+                    : "Over"
+                } the same ${plural(comparison.months, "month")}: ${money(
+                  comparison.current,
+                )} against ${money(comparison.previous)}`
+              : `No months of ${previousYear} to compare with yet`
+          }
+          icon={<History className="h-4 w-4" aria-hidden="true" />}
+          tone={
+            !comparison ? "neutral" : comparison.change >= 0 ? "good" : "warning"
+          }
+        />
+        <MetricCard
+          title={
+            projection?.basis === "final" ? "Year total" : "On pace for"
+          }
+          value={projection ? money(projection.projected) : "-"}
+          detail={
+            !projection
+              ? "Needs at least one finished month"
+              : [
+                  projection.basis === "final"
+                    ? "All twelve months are in"
+                    : `If the ${
+                        projection.remainingMonths === 1
+                          ? "last month"
+                          : `${projection.remainingMonths} months left`
+                      } ${
+                        projection.basis === "last year"
+                          ? `${projection.remainingMonths === 1 ? "follows" : "follow"} ${previousYear}, scaled to this year's run against it`
+                          : `${projection.remainingMonths === 1 ? "matches" : "match"} this year's average month`
+                      }`,
+                  previousTotal?.months === 12
+                    ? `${previousYear} finished at ${money(previousTotal.total)}`
+                    : undefined,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")
+          }
+          icon={<Flag className="h-4 w-4" aria-hidden="true" />}
+        />
+        <MetricCard
+          title="Against my goal"
+          value={
+            summary.staffGoal && hasGoalProgress
+              ? percent(summary.staffGoal.pct)
+              : "-"
+          }
+          detail={
+            !summary.staffGoal
+              ? "Set a goal below to track progress"
+              : !hasGoalProgress
+                ? `Goal ${money(summary.staffGoal.annualGoal)} · no finished month yet`
+                : [
+                    `${signedMoney(summary.staffGoal.variance)} to date`,
+                    monthsLeftForGoal > 0 &&
+                    summary.staffGoal.annualGoal > summary.production
+                      ? monthsLeftForGoal === 1
+                        ? `${money(
+                            summary.staffGoal.annualGoal - summary.production,
+                          )} needed in the last month`
+                        : `${money(
+                            (summary.staffGoal.annualGoal - summary.production) /
+                              monthsLeftForGoal,
+                          )} a month needed over the ${monthsLeftForGoal} months left`
+                      : undefined,
+                    summary.masterGoal
+                      ? `${percent(summary.masterGoal.pct)} on the master basis`
+                      : undefined,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")
+          }
+          icon={<Target className="h-4 w-4" aria-hidden="true" />}
+          tone={
+            !summary.staffGoal || !hasGoalProgress
+              ? "neutral"
+              : summary.staffGoal.variance >= 0
+                ? "good"
+                : "warning"
+          }
         />
         <MetricCard
           title="Per day worked"
@@ -259,40 +501,119 @@ export default async function MyNumbersPage({
                 : "warning"
           }
         />
-        <MetricCard
-          title="Against my goal"
-          value={summary.staffGoal ? percent(summary.staffGoal.pct) : "-"}
-          detail={
-            summary.staffGoal
-              ? `${signedMoney(summary.staffGoal.variance)} to date${
-                  summary.masterGoal
-                    ? ` · ${percent(summary.masterGoal.pct)} on the master basis`
-                    : ""
-                }`
-              : "Set a goal below to track progress"
-          }
-          icon={<Target className="h-4 w-4" aria-hidden="true" />}
-          tone={
-            !summary.staffGoal
-              ? "neutral"
-              : summary.staffGoal.variance >= 0
-                ? "good"
-                : "warning"
-          }
-        />
       </section>
+
+      {showInPlay || figures.length > 0 ? (
+        <section
+          className={
+            showInPlay && inPlay ? "grid gap-6 lg:grid-cols-2" : "grid gap-6"
+          }
+        >
+          {showInPlay && inPlay ? (
+            <MonthInPlay
+              month={inPlay}
+              soFar={inPlayRow?.myProduction}
+              targets={monthTargets(
+                figures,
+                inPlay,
+                goalForMonth(rows, inPlay, annualGoal),
+              )}
+              sameMonthHistory={figures.filter(
+                (figure) =>
+                  figure.month < inPlay &&
+                  figure.month.slice(5) === inPlay.slice(5),
+              )}
+              scheduledDaysLeft={myDays
+                .filter(
+                  (day) =>
+                    day.date.startsWith(inPlay) &&
+                    day.date >= today &&
+                    day.worked === undefined,
+                )
+                .reduce<number>((sum, day) => sum + day.scheduled, 0)}
+              waitingOn={rows
+                .filter(
+                  (row) =>
+                    row.month < inPlay && row.myProduction === undefined,
+                )
+                .map((row) => row.month)}
+            />
+          ) : null}
+          {figures.length > 0 ? (
+            <YearMarks
+              year={selectedYear}
+              badges={badges}
+              reached={marks.reached}
+              next={marks.next}
+            />
+          ) : null}
+        </section>
+      ) : null}
+
+      {showCharts ? (
+        <section className="grid gap-6 xl:grid-cols-2">
+          <div className="min-w-0 rounded-lg border border-line bg-panel p-5 shadow-sm">
+            <h2 className="text-lg font-semibold text-ink">
+              Ahead of or behind {previousYear}
+            </h2>
+            <p className="mb-4 text-sm text-muted">
+              Your running total for {selectedYear} less where you stood at
+              the same point in {previousYear}. Above zero is ahead.
+            </p>
+            <YearGapChart
+              year={selectedYear}
+              previousYear={previousYear}
+              current={runningTotals}
+              previous={cumulativeByMonth(figures, previousYear)}
+              goalPace={goalPace}
+            />
+          </div>
+          <div className="min-w-0 rounded-lg border border-line bg-panel p-5 shadow-sm">
+            <h2 className="text-lg font-semibold text-ink">Month against month</h2>
+            <p className="mb-4 text-sm text-muted">
+              Each month of {selectedYear} with the same month of{" "}
+              {previousYear} marked on it.
+            </p>
+            <MonthBarsChart
+              year={selectedYear}
+              previousYear={previousYear}
+              current={rows.map((row) => row.myProduction)}
+              previous={amountsByMonth(figures, previousYear)}
+              team={amountsByMonth(teamAverage, selectedYear)}
+              inProgressIndex={
+                rows.findIndex((row) => row.inProgress) >= 0
+                  ? rows.findIndex((row) => row.inProgress)
+                  : undefined
+              }
+              reference={
+                previousTotal
+                  ? {
+                      label: `${previousYear} average month`,
+                      amount: previousTotal.average,
+                    }
+                  : undefined
+              }
+            />
+          </div>
+        </section>
+      ) : null}
 
       <section className="rounded-lg border border-line bg-panel shadow-sm">
         <div className="border-b border-line p-5">
           <h2 className="text-lg font-semibold text-ink">Month by month</h2>
           <p className="text-sm text-muted">
-            Your figures beside the group&apos;s. Days come from the
-            practice&apos;s confirmed attendance; the group column is practice
-            production per doctor-day worked.
+            S1P&apos;s final figure is used once it is in; until then, what
+            you enter yourself. The average doctor column is the mean of the
+            doctors&apos; final figures for the month and is shown only when
+            at least three doctors have one.
           </p>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[820px] border-collapse text-sm">
+          <table
+            className={`w-full border-collapse text-sm ${
+              showDays ? "min-w-[1180px]" : "min-w-[860px]"
+            }`}
+          >
             <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
               <tr>
                 <th className="px-5 py-3 font-semibold">Month</th>
@@ -300,80 +621,155 @@ export default async function MyNumbersPage({
                   My production
                 </th>
                 <th className="px-5 py-3 text-right font-semibold">
-                  Days worked
+                  {previousYear}
                 </th>
-                <th className="px-5 py-3 text-right font-semibold">Per day</th>
+                <th className="px-5 py-3 text-right font-semibold">Change</th>
                 <th className="px-5 py-3 text-right font-semibold">
-                  Group per doctor-day
+                  Running total
                 </th>
+                <th className="px-5 py-3 text-right font-semibold">
+                  Average doctor
+                </th>
+                {showDays ? (
+                  <>
+                    <th className="px-5 py-3 text-right font-semibold">
+                      Days worked
+                    </th>
+                    <th className="px-5 py-3 text-right font-semibold">
+                      Per day
+                    </th>
+                    <th className="px-5 py-3 text-right font-semibold">
+                      Group per doctor-day
+                    </th>
+                  </>
+                ) : null}
                 <th className="px-5 py-3 text-right font-semibold">
                   Share of group
                 </th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
-                <tr key={row.month} className="border-t border-line">
-                  <td className="px-5 py-3 font-medium text-ink">
-                    <Link
-                      href={`/my-numbers?year=${selectedYear}&month=${row.month}`}
-                      className="underline-offset-4 hover:underline"
-                    >
-                      {row.label}
-                    </Link>
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono text-ink">
-                    {row.myProduction === undefined
-                      ? "-"
-                      : money(row.myProduction)}
-                    {row.source ? (
-                      <span className="block text-xs text-muted">
-                        {row.source === "daily"
-                          ? `${row.dailyDaysEntered} daily ${
-                              row.dailyDaysEntered === 1 ? "figure" : "figures"
-                            }`
-                          : "month total"}
-                      </span>
+              {rows.map((row, index) => {
+                const lastYear = figureByMonth.get(
+                  `${previousYear}-${row.month.slice(5)}`,
+                );
+                const result = results.get(row.month);
+                const team = teamByMonth.get(row.month);
+
+                return (
+                  <tr key={row.month} className="border-t border-line">
+                    <td className="px-5 py-3 font-medium text-ink">
+                      <Link
+                        href={`/my-numbers?year=${selectedYear}&month=${row.month}`}
+                        className="underline-offset-4 hover:underline"
+                      >
+                        {row.label}
+                      </Link>
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono text-ink">
+                      {row.myProduction === undefined
+                        ? "-"
+                        : money(row.myProduction)}
+                      {row.source ? (
+                        <span className="block text-xs text-muted">
+                          {row.source === "official"
+                            ? "S1P final"
+                            : row.source === "daily"
+                              ? `${row.dailyDaysEntered} daily ${
+                                  row.dailyDaysEntered === 1
+                                    ? "figure"
+                                    : "figures"
+                                }${row.inProgress ? ", so far" : ""}`
+                              : "my month total"}
+                        </span>
+                      ) : null}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono text-muted">
+                      {lastYear === undefined ? "-" : money(lastYear)}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono">
+                      {result ? (
+                        <span
+                          className={`whitespace-nowrap ${
+                            result.won ? "text-success" : "text-warning"
+                          }`}
+                        >
+                          <span aria-hidden="true">
+                            {result.won ? "▲ " : "▼ "}
+                          </span>
+                          {signedMoney(result.change)}
+                        </span>
+                      ) : (
+                        <span className="text-muted">-</span>
+                      )}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono text-muted">
+                      {runningTotals[index] === undefined ||
+                      !figureByMonth.has(row.month)
+                        ? "-"
+                        : money(runningTotals[index] ?? 0)}
+                    </td>
+                    <td className="px-5 py-3 text-right font-mono text-muted">
+                      {team === undefined ? "-" : money(team)}
+                    </td>
+                    {showDays ? (
+                      <>
+                        <td className="px-5 py-3 text-right font-mono text-muted">
+                          {row.myDays > 0 ? oneDecimal(row.myDays) : "-"}
+                        </td>
+                        <td className="px-5 py-3 text-right font-mono text-ink">
+                          {row.myPerDay === undefined
+                            ? "-"
+                            : money(row.myPerDay)}
+                        </td>
+                        <td className="px-5 py-3 text-right font-mono text-muted">
+                          {row.groupPerDoctorDay === undefined
+                            ? "-"
+                            : money(row.groupPerDoctorDay)}
+                        </td>
+                      </>
                     ) : null}
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono text-muted">
-                    {row.myDays > 0 ? oneDecimal(row.myDays) : "-"}
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono text-ink">
-                    {row.myPerDay === undefined ? "-" : money(row.myPerDay)}
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono text-muted">
-                    {row.groupPerDoctorDay === undefined
-                      ? "-"
-                      : money(row.groupPerDoctorDay)}
-                  </td>
-                  <td className="px-5 py-3 text-right font-mono text-muted">
-                    {row.shareOfGroup === undefined
-                      ? "-"
-                      : percent(row.shareOfGroup)}
-                  </td>
-                </tr>
-              ))}
+                    <td className="px-5 py-3 text-right font-mono text-muted">
+                      {row.shareOfGroup === undefined
+                        ? "-"
+                        : percent(row.shareOfGroup)}
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
         </div>
       </section>
+
+      {totals.length > 0 ? <YearByYear totals={totals} /> : null}
 
       <MyNumbersClient
         // Remount per month so the inputs always show that month's figures.
         key={`${selectedYear}-${selectedMonth}`}
         year={selectedYear}
         month={selectedMonth}
-        monthOptions={yearGoals.map((goal) => ({
-          month: goal.month,
-          label: goal.label,
+        monthOptions={rows.map((row) => ({
+          month: row.month,
+          label: row.label,
         }))}
         days={days}
         monthTotal={
           privateNumbers.monthly.find((row) => row.month === selectedMonth)
             ?.amount
         }
+        officialTotal={
+          official.find((figure) => figure.month === selectedMonth)?.amount
+        }
         goals={privateNumbers.goals}
+        goalReference={[
+          previousTotal
+            ? `${previousYear}: ${money(previousTotal.total)} over ${plural(previousTotal.months, "month")}`
+            : undefined,
+          trailing ? `last 12 months: ${money(trailing.total)}` : undefined,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         showMasterGoal={showMasterGoal}
       />
     </main>

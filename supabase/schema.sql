@@ -163,6 +163,26 @@ create table doctor_days (
 create index doctor_days_practice_date_idx
   on doctor_days (practice_id, work_date);
 
+-- Official adjusted production per doctor per month, from S1P's doctor
+-- production report. An admin enters these once a month is final; they are the
+-- practice's own records, so the admin can read every doctor's and a doctor
+-- can read only their own. "My numbers" is built on them.
+create table doctor_monthly_production (
+  doctor_id uuid not null,
+  practice_id uuid not null,
+  month date not null check (extract(day from month) = 1),
+  amount numeric(12, 2) not null check (amount >= 0),
+  entered_by uuid references profiles(user_id) on delete set null,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (doctor_id, month),
+  foreign key (doctor_id, practice_id)
+    references doctors(id, practice_id) on delete cascade
+);
+
+create index doctor_monthly_production_practice_month_idx
+  on doctor_monthly_production (practice_id, month);
+
 
 -- A doctor's own production figures and personal goals. Rows belong to the
 -- login that entered them (user_id), not to the roster record, so relinking a
@@ -340,6 +360,10 @@ create trigger doctor_days_touch_updated_at
 before update on doctor_days
 for each row execute function touch_updated_at();
 
+create trigger doctor_monthly_production_touch_updated_at
+before update on doctor_monthly_production
+for each row execute function touch_updated_at();
+
 create trigger private_daily_production_touch_updated_at
 before update on private_daily_production
 for each row execute function touch_updated_at();
@@ -370,6 +394,7 @@ alter table schedule_days enable row level security;
 alter table doctors enable row level security;
 alter table doctor_contracts enable row level security;
 alter table doctor_days enable row level security;
+alter table doctor_monthly_production enable row level security;
 alter table goal_locks enable row level security;
 alter table goal_adjustments enable row level security;
 alter table production_entries enable row level security;
@@ -715,6 +740,18 @@ with check (
   and practice_id = current_user_practice_id()
   and is_month_open(practice_id, work_date)
 );
+
+create policy "Official production visible to admins and to the doctor"
+on doctor_monthly_production for select
+using (
+  practice_id = current_user_practice_id()
+  and (is_admin() or doctor_id = current_user_doctor_id())
+);
+
+create policy "Admins maintain official production"
+on doctor_monthly_production for all
+using (is_admin() and practice_id = current_user_practice_id())
+with check (is_admin() and practice_id = current_user_practice_id());
 
 -- True when the signed-in user is linked to a doctor who has personal tracking
 -- switched on.
