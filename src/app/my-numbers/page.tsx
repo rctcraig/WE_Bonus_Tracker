@@ -56,7 +56,6 @@ import {
 import {
   buildMyMonths,
   entryDatesForMonth,
-  finishedFigures,
   goalForMonth,
   summarizeMyYear,
 } from "@/lib/my-numbers";
@@ -191,7 +190,6 @@ export default async function MyNumbersPage({
     privateNumbers.daily,
     privateNumbers.monthly,
     official,
-    currentMonth,
   );
   const summary = summarizeMyYear(rows, privateNumbers.goals);
   const pace = doctorPaces(
@@ -242,14 +240,9 @@ export default async function MyNumbersPage({
       ? summary.myPerDay - summary.groupPerDoctorDay
       : undefined;
 
-  // History: every finished month on record, across all years.
-  const figures = finishedFigures(
-    official,
-    privateNumbers.monthly,
-    privateNumbers.daily,
-    currentMonth,
-  );
-  const officialMonths = new Set(official.map((figure) => figure.month));
+  // History is S1P's official figures only, across all years. What a doctor
+  // enters themselves tracks a month in play and never counts as a result.
+  const figures = official;
   const figureByMonth = new Map(
     figures.map((figure) => [figure.month, figure.amount]),
   );
@@ -346,11 +339,7 @@ export default async function MyNumbersPage({
       </section>
 
       {recap && latest ? (
-        <MonthRecap
-          recap={recap}
-          official={officialMonths.has(latest.month)}
-          trailing={trailing}
-        />
+        <MonthRecap recap={recap} trailing={trailing} />
       ) : null}
 
       <section className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
@@ -360,12 +349,12 @@ export default async function MyNumbersPage({
           detail={[
             summary.monthsEntered > 0
               ? `${plural(summary.monthsEntered, "month")}, through ${summary.throughLabel}`
-              : "No finished month yet",
+              : "No final month yet",
             summary.shareOfGroup !== undefined
               ? `${percent(summary.shareOfGroup)} of the group`
               : undefined,
-            summary.inProgress
-              ? `plus ${money(summary.inProgress.production)} so far in ${summary.inProgress.label}`
+            summary.notFinal
+              ? `plus ${money(summary.notFinal.production)} of my own figures for ${summary.notFinal.label}, not final`
               : undefined,
           ]
             .filter(Boolean)
@@ -398,7 +387,7 @@ export default async function MyNumbersPage({
           value={projection ? money(projection.projected) : "-"}
           detail={
             !projection
-              ? "Needs at least one finished month"
+              ? "Needs at least one final month"
               : [
                   projection.basis === "final"
                     ? "All twelve months are in"
@@ -431,7 +420,7 @@ export default async function MyNumbersPage({
             !summary.staffGoal
               ? "Set a goal below to track progress"
               : !hasGoalProgress
-                ? `Goal ${money(summary.staffGoal.annualGoal)} · no finished month yet`
+                ? `Goal ${money(summary.staffGoal.annualGoal)} · no final month yet`
                 : [
                     `${signedMoney(summary.staffGoal.variance)} to date`,
                     monthsLeftForGoal > 0 &&
@@ -513,6 +502,11 @@ export default async function MyNumbersPage({
             <MonthInPlay
               month={inPlay}
               soFar={inPlayRow?.myProduction}
+              daysEntered={
+                inPlayRow?.source === "daily"
+                  ? inPlayRow.dailyDaysEntered
+                  : undefined
+              }
               targets={monthTargets(
                 figures,
                 inPlay,
@@ -534,7 +528,7 @@ export default async function MyNumbersPage({
               waitingOn={rows
                 .filter(
                   (row) =>
-                    row.month < inPlay && row.myProduction === undefined,
+                    row.month < inPlay && !row.final,
                 )
                 .map((row) => row.month)}
             />
@@ -580,11 +574,9 @@ export default async function MyNumbersPage({
               current={rows.map((row) => row.myProduction)}
               previous={amountsByMonth(figures, previousYear)}
               team={amountsByMonth(teamAverage, selectedYear)}
-              inProgressIndex={
-                rows.findIndex((row) => row.inProgress) >= 0
-                  ? rows.findIndex((row) => row.inProgress)
-                  : undefined
-              }
+              notFinal={rows.flatMap((row, index) =>
+                row.myProduction !== undefined && !row.final ? [index] : [],
+              )}
               reference={
                 previousTotal
                   ? {
@@ -602,8 +594,9 @@ export default async function MyNumbersPage({
         <div className="border-b border-line p-5">
           <h2 className="text-lg font-semibold text-ink">Month by month</h2>
           <p className="text-sm text-muted">
-            S1P&apos;s final figure is used once it is in; until then, what
-            you enter yourself. The average doctor column is the mean of the
+            Totals, comparisons and marks use S1P&apos;s final figures only.
+            A month without one shows what you have entered yourself, marked
+            as not final. The average doctor column is the mean of the
             doctors&apos; final figures for the month and is shown only when
             at least three doctors have one.
           </p>
@@ -679,8 +672,12 @@ export default async function MyNumbersPage({
                                   row.dailyDaysEntered === 1
                                     ? "figure"
                                     : "figures"
-                                }${row.inProgress ? ", so far" : ""}`
-                              : "my month total"}
+                                }, ${
+                                  row.month >= currentMonth
+                                    ? "so far"
+                                    : "not final"
+                                }`
+                              : "my month total, not final"}
                         </span>
                       ) : null}
                     </td>

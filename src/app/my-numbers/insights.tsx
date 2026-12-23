@@ -44,12 +44,9 @@ type Trailing = ReturnType<typeof trailingTwelve>;
 
 export function MonthRecap({
   recap,
-  official,
   trailing,
 }: {
   recap: Recap;
-  // Whether the figure is S1P's final one or the doctor's own.
-  official: boolean;
   trailing: Trailing;
 }) {
   const year = recap.month.slice(0, 4);
@@ -60,8 +57,7 @@ export function MonthRecap({
       <div className="flex items-start justify-between gap-4">
         <div>
           <p className="text-xs font-medium uppercase tracking-[0.08em] text-muted">
-            Latest month · {monthYearLabel(recap.month)} ·{" "}
-            {official ? "S1P final" : "my own figure"}
+            Latest month · {monthYearLabel(recap.month)} · S1P final
           </p>
           <p className="mt-2 text-4xl font-semibold text-ink">
             {money(recap.amount)}
@@ -119,6 +115,7 @@ export function MonthRecap({
 export function MonthInPlay({
   month,
   soFar,
+  daysEntered,
   targets,
   sameMonthHistory,
   scheduledDaysLeft,
@@ -127,6 +124,9 @@ export function MonthInPlay({
   month: string;
   // What the doctor has entered for the month so far, if anything.
   soFar?: number;
+  // How many days that covers, when it comes from daily figures. Entering
+  // them is optional, so the figure may not cover every day worked.
+  daysEntered?: number;
   targets: MonthTarget[];
   // The same calendar month in earlier years, oldest first.
   sameMonthHistory: MonthFigure[];
@@ -151,6 +151,8 @@ export function MonthInPlay({
           </h2>
           <p className="mt-1 text-sm text-muted">
             The figures worth beating this month, all from your own history.
+            Your daily figures track the month; S1P&apos;s final figure is
+            the one that counts.
           </p>
         </div>
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-background text-muted">
@@ -164,10 +166,17 @@ export function MonthInPlay({
         </p>
         <p className="text-sm text-muted">
           {soFar === undefined
-            ? "Enter your daily figures below to see how the month is tracking."
-            : targets.length > 0
-              ? `so far · ${cleared} of ${plural(targets.length, "target")} cleared`
-              : "so far"}
+            ? "Optional: enter your daily figures below to see what it takes to finish the month on target."
+            : [
+                daysEntered !== undefined
+                  ? `so far, from ${plural(daysEntered, "day")} entered`
+                  : "so far",
+                targets.length > 0
+                  ? `${cleared} of ${plural(targets.length, "target")} cleared`
+                  : undefined,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
         </p>
       </div>
 

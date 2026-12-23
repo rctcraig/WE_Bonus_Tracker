@@ -170,10 +170,12 @@ export function MyNumbersClient({
           <div>
             <h2 className="text-lg font-semibold text-ink">Enter my numbers</h2>
             <p className="max-w-2xl text-sm text-muted">
-              Track a month as it goes: a figure for each day, a single total
-              from your scorecard, or both. Your own month total is used
-              ahead of the daily figures, and S1P&apos;s final figure replaces
-              both once it is in.
+              Optional. Track a month as it goes with a figure for each day, a
+              single total from your scorecard, or both, and skip any day you
+              like. These are your own running figures. They show what it
+              takes to finish the month on target, and they never count toward
+              your totals, comparisons or marks: only S1P&apos;s final figure
+              does, once it is in.
             </p>
           </div>
           <div className="flex gap-2">
@@ -285,7 +287,8 @@ export function MyNumbersClient({
                 <span className="font-mono font-semibold">
                   {money(officialTotal)}
                 </span>
-                . That is the figure the page uses.
+                . That is the figure the page uses; what is entered here no
+                longer counts for this month.
               </p>
             ) : null}
             <StatusLine status={monthStatus} />

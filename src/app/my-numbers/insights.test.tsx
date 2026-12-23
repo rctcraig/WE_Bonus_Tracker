@@ -52,7 +52,6 @@ describe("MonthRecap", () => {
       renderToStaticMarkup(
         <MonthRecap
           recap={recap!}
-          official
           trailing={trailingTwelve(figures, "2026-10")}
         />,
       ),
@@ -68,18 +67,17 @@ describe("MonthRecap", () => {
     expect(shown).not.toContain("running ahead of last year");
   });
 
-  it("marks a doctor's own figure as theirs and a down month as down", () => {
+  it("shows a down month as down, without calling it a record", () => {
     const shown = text(
       renderToStaticMarkup(
         <MonthRecap
           recap={recapMonth(figures, "2026-09")!}
-          official={false}
           trailing={undefined}
         />,
       ),
     );
 
-    expect(shown).toContain("September 2026 · my own figure");
+    expect(shown).toContain("September 2026 · S1P final");
     expect(shown).toContain("-$15,000 (-9.1%) on September 2025");
     expect(shown).toContain("5th best of 9 months in 2026");
     expect(shown).not.toContain("on record");
@@ -95,6 +93,7 @@ describe("MonthInPlay", () => {
         <MonthInPlay
           month="2026-11"
           soFar={140_000}
+          daysEntered={14}
           targets={targets}
           sameMonthHistory={[{ month: "2025-11", amount: 130_000 }]}
           scheduledDaysLeft={4}
@@ -104,7 +103,9 @@ describe("MonthInPlay", () => {
     );
 
     expect(shown).toContain("November: the month in play");
-    expect(shown).toContain("$140,000 so far · 1 of 4 targets cleared");
+    expect(shown).toContain(
+      "$140,000 so far, from 14 days entered · 1 of 4 targets cleared",
+    );
     expect(shown).toContain("November 2025 $130,000");
     expect(shown).toContain("Cleared");
     expect(shown).toContain("Average month, last 12 months $147,083");
@@ -132,7 +133,9 @@ describe("MonthInPlay", () => {
     );
 
     expect(shown).toContain("No figures yet");
-    expect(shown).toContain("Enter your daily figures below");
+    expect(shown).toContain(
+      "Optional: enter your daily figures below to see what it takes to finish the month on target.",
+    );
     expect(shown).toContain("To beat");
     expect(shown).not.toContain("to go");
     expect(shown).not.toContain("scheduled day");
@@ -197,6 +200,29 @@ describe("YearByYear", () => {
   });
 });
 
+describe("a month on the doctor's own figures", () => {
+  it("is drawn lighter and named as not final in the legend", () => {
+    const current = amountsByMonth(figures, "2026");
+
+    // November has only what the doctor entered.
+    current[10] = 120_000;
+
+    const html = renderToStaticMarkup(
+      <MonthBarsChart
+        year="2026"
+        previousYear="2025"
+        current={current}
+        previous={amountsByMonth(figures, "2025")}
+        notFinal={[10]}
+      />,
+    );
+
+    expect(text(html)).toContain("2026 (lighter: my own figure, not final)");
+    expect(html.match(/fill="#0f766e" opacity="0.45"/g)).toHaveLength(1);
+    expect(html.match(/fill="#0f766e" opacity="1"/g)).toHaveLength(10);
+  });
+});
+
 describe("charts", () => {
   it("draws the gap to last year with a legend and the latest gap labeled", () => {
     const html = renderToStaticMarkup(
@@ -251,6 +277,7 @@ describe("charts", () => {
     expect(shown).toContain("2025 average month: $149,583");
     // Ten bars for the ten months of 2026 with a figure.
     expect(html.match(/<path d="M[^"]*Z" fill="#0f766e"/g)).toHaveLength(10);
+    expect(shown).not.toContain("not final");
     expect(shown).toContain("$200K");
   });
 });

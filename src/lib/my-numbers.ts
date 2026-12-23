@@ -22,9 +22,10 @@ export type MyMonthRow = MyMonthInput & {
   // Where the figure came from. S1P's official figure wins, then the doctor's
   // own month total, then the sum of their daily figures.
   source?: MyFigureSource;
-  // True for a month that is still running on daily figures alone: a running
-  // total, not yet a month to judge against a goal or last year.
-  inProgress: boolean;
+  // True only for S1P's official figure. What a doctor enters themselves is a
+  // running figure for tracking the month: it never counts toward the year's
+  // total, goal progress, comparisons or records.
+  final: boolean;
   dailyDaysEntered: number;
   myPerDay?: number;
   groupPerDoctorDay?: number;
@@ -37,8 +38,6 @@ export function buildMyMonths(
   monthly: { month: string; amount: number }[],
   // S1P's official figures for this doctor, entered by an admin.
   official: { month: string; amount: number }[] = [],
-  // The calendar month today, "YYYY-MM". Without it no month is in progress.
-  currentMonth?: string,
 ): MyMonthRow[] {
   const monthTotal = new Map(monthly.map((row) => [row.month, row.amount]));
   const officialTotal = new Map(official.map((row) => [row.month, row.amount]));
@@ -66,10 +65,7 @@ export function buildMyMonths(
       ...month,
       myProduction,
       source,
-      inProgress:
-        source === "daily" &&
-        currentMonth !== undefined &&
-        month.month >= currentMonth,
+      final: source === "official",
       dailyDaysEntered: days.length,
       myPerDay:
         myProduction !== undefined && month.myDays > 0
@@ -119,24 +115,25 @@ export function summarizeMyYear(
   goals: { staffGoal?: number; masterGoal?: number } | undefined,
 ) {
   const entered = rows.filter((row) => row.myProduction !== undefined);
-  // The year's total and goal progress count finished months only; a month
-  // still running on daily figures is reported beside them, not inside them.
-  const finished = entered.filter((row) => !row.inProgress);
-  const running = entered.filter((row) => row.inProgress);
+  // Every figure in the year's summary (total, goal progress, per day, share
+  // of the group) counts only months with S1P's official figure. A doctor's
+  // own figures are reported beside them, not inside them.
+  const finished = entered.filter((row) => row.final);
+  const running = entered.filter((row) => !row.final);
   const production = finished.reduce(
     (sum, row) => sum + (row.myProduction ?? 0),
     0,
   );
   // Per-day and share figures only use months where both sides exist, so the
   // comparison is like for like.
-  const withDays = entered.filter((row) => row.myDays > 0);
+  const withDays = finished.filter((row) => row.myDays > 0);
   const myDays = withDays.reduce((sum, row) => sum + row.myDays, 0);
   const productionWithDays = withDays.reduce(
     (sum, row) => sum + (row.myProduction ?? 0),
     0,
   );
-  const withGroupDays = entered.filter((row) => row.groupDoctorDays > 0);
-  const groupProduction = entered.reduce(
+  const withGroupDays = finished.filter((row) => row.groupDoctorDays > 0);
+  const groupProduction = finished.reduce(
     (sum, row) => sum + row.groupProduction,
     0,
   );
@@ -160,8 +157,8 @@ export function summarizeMyYear(
     throughLabel: finished.at(-1)?.label,
     throughMonth: lastEnteredMonth,
     production,
-    // The month still being added to, if there is one.
-    inProgress:
+    // What the doctor has entered for months with no official figure yet.
+    notFinal:
       running.length > 0
         ? {
             label: running.map((row) => row.label).join(" and "),
@@ -217,34 +214,6 @@ export function goalForMonth(
     : rows.length;
 
   return annualGoal * ((allHaveStaff ? row.staffGoal : 1) / total);
-}
-
-// Every finished month's figure in force across all years, for the history
-// views: S1P's official figure, else the doctor's own month total, else the
-// sum of their daily figures once the month is over.
-export function finishedFigures(
-  official: { month: string; amount: number }[],
-  monthly: { month: string; amount: number }[],
-  daily: { date: string; amount: number }[],
-  currentMonth: string,
-) {
-  const figures = new Map<string, number>();
-
-  for (const row of daily) {
-    const month = row.date.slice(0, 7);
-
-    if (month < currentMonth) {
-      figures.set(month, (figures.get(month) ?? 0) + row.amount);
-    }
-  }
-
-  for (const row of [...monthly, ...official]) {
-    figures.set(row.month, row.amount);
-  }
-
-  return [...figures]
-    .map(([month, amount]) => ({ month, amount }))
-    .sort((a, b) => a.month.localeCompare(b.month));
 }
 
 // The Monday-Friday dates of a month, plus any other dates that already have
