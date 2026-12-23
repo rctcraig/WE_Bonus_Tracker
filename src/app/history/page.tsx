@@ -13,13 +13,14 @@ import {
   getDriveForNineCampaignFromData,
   getMonthPlanFromData,
   money,
+  monthBonusLevel,
   percent,
   summarizeDriveForNine,
   summarizeMonth,
   summarizeQuarterFromData,
 } from "@/lib/bonus-calculations";
 import { requireCurrentProfile } from "@/lib/auth";
-import { getPracticeData } from "@/lib/data";
+import { currentPracticeMonth, getPracticeData } from "@/lib/data";
 import {
   GoalAdjustmentsPanel,
   type GoalYearOption,
@@ -62,6 +63,7 @@ export default async function HistoryPage() {
       };
     });
   const activeYear = getActiveMonth(data.monthlyGoals).slice(0, 4);
+  const currentMonth = currentPracticeMonth();
   const goalLabel = new Map(
     data.monthlyGoals.map((goal) => [
       goal.month,
@@ -111,8 +113,38 @@ export default async function HistoryPage() {
         ? goal.officialS1PActual - internalActual
         : undefined;
 
-    return { drive, goal, officialDrift, summary };
+    return {
+      bonus: monthBonusLevel(summary, data.bonusTiers, currentMonth),
+      drive,
+      goal,
+      officialDrift,
+      summary,
+    };
   });
+  const judgedMonths = rows.filter(
+    (row) => row.bonus.state === "reached" || row.bonus.state === "missed",
+  );
+  const bonusMonths = judgedMonths.filter(
+    (row) => row.bonus.state === "reached",
+  );
+  // "$125 level: January, September", highest level first.
+  const bonusMonthsByLevel = [...data.bonusTiers]
+    .sort((a, b) => b.thresholdPct - a.thresholdPct)
+    .flatMap((tier) => {
+      const months = bonusMonths.filter(
+        (row) =>
+          row.bonus.state === "reached" &&
+          row.bonus.tier.thresholdPct === tier.thresholdPct,
+      );
+
+      return months.length > 0
+        ? [
+            `${money(tier.amount)} level (${tier.thresholdPct}%): ${months
+              .map((row) => goalLabel.get(row.goal.month) ?? row.goal.label)
+              .join(", ")}`,
+          ]
+        : [];
+    });
   // Only day-level flags are used here (which days are confirmed), never who
   // worked, so this is safe on a page every role can open.
   function unconfirmedDatesFor(month: string) {
@@ -241,7 +273,7 @@ export default async function HistoryPage() {
               </p>
               <p className="mt-2 text-sm font-semibold text-ink">
                 {summary.tier
-                  ? `${money(summary.tier.amount)} estimated tier`
+                  ? `${money(summary.tier.amount)} estimated tier (${summary.tier.thresholdPct}% level)`
                   : "No tier reached"}
               </p>
               {canSetProfitability ? (
@@ -332,14 +364,39 @@ export default async function HistoryPage() {
       ) : null}
 
       <section className="rounded-lg border border-line bg-panel shadow-sm">
+        <div className="border-b border-line p-5">
+          <h2 className="text-lg font-semibold text-ink">Month by month</h2>
+          <p className="max-w-3xl text-sm text-muted">
+            The staff bonus is paid on the quarter, shown in the cards above.
+            Bonus level is where each month landed on its own against the same
+            tiers.
+          </p>
+          {judgedMonths.length > 0 ? (
+            <div className="mt-3 text-sm text-ink">
+              <p className="font-semibold">
+                {bonusMonths.length} of {judgedMonths.length} finished{" "}
+                {judgedMonths.length === 1 ? "month" : "months"} reached a
+                bonus level.
+              </p>
+              {bonusMonthsByLevel.length > 0 ? (
+                <ul className="mt-1 space-y-0.5 text-muted">
+                  {bonusMonthsByLevel.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-sm">
+          <table className="w-full min-w-[1120px] border-collapse text-sm">
             <thead className="bg-background text-left text-xs uppercase tracking-[0.08em] text-muted">
               <tr>
                 <th className="px-5 py-3 font-semibold">Month</th>
                 <th className="px-5 py-3 text-right font-semibold">Goal</th>
                 <th className="px-5 py-3 text-right font-semibold">Actual</th>
                 <th className="px-5 py-3 text-right font-semibold">%</th>
+                <th className="px-5 py-3 font-semibold">Bonus level</th>
                 <th className="px-5 py-3 text-right font-semibold">
                   Variance
                 </th>
@@ -351,7 +408,7 @@ export default async function HistoryPage() {
               </tr>
             </thead>
             <tbody>
-              {rows.map(({ drive, goal, officialDrift, summary }) => {
+              {rows.map(({ bonus, drive, goal, officialDrift, summary }) => {
                 const variance = summary.actual - goal.staffGoal;
 
                 return (
@@ -373,6 +430,37 @@ export default async function HistoryPage() {
                     </td>
                     <td className="px-5 py-3 text-right font-mono text-ink">
                       {summary.actual ? percent(summary.pctOfGoal, 2) : "-"}
+                    </td>
+                    <td className="whitespace-nowrap px-5 py-3">
+                      {bonus.state === "reached" ? (
+                        <>
+                          <StatusBadge tone="good">
+                            {money(bonus.tier.amount)} ·{" "}
+                            {bonus.tier.thresholdPct}% level
+                          </StatusBadge>
+                          {bonus.final ? null : (
+                            <span className="ml-2 text-xs text-muted">
+                              not final
+                            </span>
+                          )}
+                        </>
+                      ) : bonus.state === "missed" ? (
+                        <span className="text-muted">
+                          {bonus.lowestTier
+                            ? `Below ${bonus.lowestTier.thresholdPct}%`
+                            : "No tiers set"}
+                          {bonus.shortBy !== undefined ? (
+                            <span className="block text-xs">
+                              {money(bonus.shortBy)} short
+                              {bonus.final ? "" : ", not final"}
+                            </span>
+                          ) : null}
+                        </span>
+                      ) : bonus.state === "in-progress" ? (
+                        <span className="text-muted">In progress</span>
+                      ) : (
+                        <span className="text-muted">-</span>
+                      )}
                     </td>
                     <td
                       className={`px-5 py-3 text-right font-mono ${
